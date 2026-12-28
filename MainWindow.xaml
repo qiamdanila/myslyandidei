@@ -1,0 +1,290 @@
+<Window x:Class="myslyandidei.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="clr-namespace:myslyandidei.Core"
+        xmlns:vm="clr-namespace:myslyandidei.ViewModels"
+        xmlns:views="clr-namespace:myslyandidei.Views"
+        Title="мысли and идеи" Height="790" Width="1230" MinHeight="560" MinWidth="960"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource BackgroundBrush}"
+        Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI" FontSize="14"
+        Language="ru-RU" UseLayoutRounding="True">
+    <Window.InputBindings>
+        <KeyBinding Key="N" Modifiers="Control" Command="{Binding CreateNote}"/>
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding Save}"/>
+    </Window.InputBindings>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="WhenTrue"/>
+        <Style x:Key="NavigationButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Margin" Value="0,2"/>
+        </Style>
+        <DataTemplate x:Key="GroupLink" DataType="{x:Type core:NoteGroup}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                </Grid.ColumnDefinitions>
+                <Button Style="{StaticResource NavigationButton}" Height="34"
+                        Command="{Binding DataContext.Navigate, RelativeSource={RelativeSource AncestorType=Window}}"
+                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="26"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
+                                    <Setter Property="Text" Value="&#xE8B7;"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="{x:Static core:GroupKind.Category}">
+                                            <Setter Property="Text" Value="&#xE8EC;"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </Grid>
+                </Button>
+                <Button Grid.Column="1" Width="28" Height="28" Content="&#xE712;" Style="{StaticResource IconButton}"
+                        ToolTip="Действия с группой" AutomationProperties.Name="Действия с группой" Click="OpenGroupMenu"
+                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <Button.ContextMenu>
+                        <ContextMenu Background="{DynamicResource PanelBrush}">
+                            <MenuItem Header="Переименовать" Style="{StaticResource MenuItemBase}"
+                                      Command="{Binding PlacementTarget.Tag.RenameGroup, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                            <MenuItem Header="Удалить" Style="{StaticResource MenuItemBase}"
+                                      Command="{Binding PlacementTarget.Tag.DeleteGroup, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+    <Grid Background="{DynamicResource BackgroundBrush}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="218"/>
+            <ColumnDefinition Width="302"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Border Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+            <Grid Margin="17,23,17,14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="4,0,0,25">
+                        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource AccentBrush}">
+                            <TextBlock Text="&#xE70B;" Style="{StaticResource Glyph}" Foreground="{DynamicResource TextBrush}"
+                                       HorizontalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="мысли and идеи" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Button Height="42" Style="{StaticResource PrimaryButton}" Command="{Binding CreateNote}" ToolTip="Ctrl+N">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE710;" Style="{StaticResource Glyph}" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock Text="Новая заметка" Margin="9,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,21,0,12">
+                    <StackPanel>
+                        <Button Command="{Binding Navigate}" CommandParameter="{x:Static vm:NoteFilter.All}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource NavigationButton}">
+                                    <Style.Triggers><DataTrigger Binding="{Binding ActiveFilter}" Value="{x:Static vm:NoteFilter.All}">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                    </DataTrigger></Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8FD;" Style="{StaticResource Glyph}" Width="26"/>
+                                <TextBlock Text="Все заметки"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding Navigate}" CommandParameter="{x:Static vm:NoteFilter.Recent}" ToolTip="Изменены за последние семь дней">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource NavigationButton}">
+                                    <Style.Triggers><DataTrigger Binding="{Binding ActiveFilter}" Value="{x:Static vm:NoteFilter.Recent}">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                    </DataTrigger></Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE823;" Style="{StaticResource Glyph}" Width="26"/>
+                                <TextBlock Text="Недавние"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding Navigate}" CommandParameter="{x:Static vm:NoteFilter.Favorite}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource NavigationButton}">
+                                    <Style.Triggers><DataTrigger Binding="{Binding ActiveFilter}" Value="{x:Static vm:NoteFilter.Favorite}">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                    </DataTrigger></Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE734;" Style="{StaticResource Glyph}" Width="26"/>
+                                <TextBlock Text="Избранное"/>
+                            </StackPanel>
+                        </Button>
+                        <Grid Margin="11,20,0,1">
+                            <TextBlock Text="Папки" FontWeight="SemiBold" Style="{StaticResource SubtleText}" VerticalAlignment="Center"/>
+                            <Button Content="&#xE710;" Style="{StaticResource IconButton}" HorizontalAlignment="Right"
+                                    Command="{Binding AddGroup}" CommandParameter="{x:Static core:GroupKind.Folder}"
+                                    ToolTip="Новая папка" AutomationProperties.Name="Новая папка"/>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Folders}" ItemTemplate="{StaticResource GroupLink}"/>
+                        <Grid Margin="11,15,0,1">
+                            <TextBlock Text="Категории" FontWeight="SemiBold" Style="{StaticResource SubtleText}" VerticalAlignment="Center"/>
+                            <Button Content="&#xE710;" Style="{StaticResource IconButton}" HorizontalAlignment="Right"
+                                    Command="{Binding AddGroup}" CommandParameter="{x:Static core:GroupKind.Category}"
+                                    ToolTip="Новая категория" AutomationProperties.Name="Новая категория"/>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Categories}" ItemTemplate="{StaticResource GroupLink}"/>
+                    </StackPanel>
+                </ScrollViewer>
+                <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                    <Button Command="{Binding Backup}" HorizontalContentAlignment="Stretch">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE74E;" Style="{StaticResource Glyph}" Width="25"/>
+                            <TextBlock Text="Резервная копия" FontSize="13"/>
+                        </StackPanel>
+                    </Button>
+                </Border>
+            </Grid>
+        </Border>
+        <Grid Grid.Column="1" Margin="19,24,16,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <DockPanel LastChildFill="True" Margin="1,0,1,17">
+                <Border DockPanel.Dock="Right" MinWidth="27" Padding="7,3" CornerRadius="7"
+                        VerticalAlignment="Center" Background="{DynamicResource PanelBrush}">
+                    <TextBlock Text="{Binding CountLabel}" Style="{StaticResource SubtleText}" FontSize="12" HorizontalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="{Binding ViewTitle}" TextTrimming="CharacterEllipsis" Margin="0,0,7,0"
+                           FontSize="23" FontWeight="SemiBold"/>
+            </DockPanel>
+            <Border Grid.Row="1" CornerRadius="9" Background="{DynamicResource PanelBrush}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="0,0,0,14" Height="40">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="34"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="&#xE721;" Style="{StaticResource Glyph}" HorizontalAlignment="Center"/>
+                    <TextBox x:Name="SearchBox" Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="1,4,9,4"
+                             Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Поиск заметок"/>
+                    <TextBlock Grid.Column="1" Text="Поиск заметок" IsHitTestVisible="False" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource SubtleText}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding Search}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger></Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Border>
+            <TextBlock Grid.Row="2" Text="{Binding EmptyListMessage}" Style="{StaticResource SubtleText}"
+                       Visibility="{Binding NoResults, Converter={StaticResource WhenTrue}}" Margin="7,14,0,0"/>
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:NoteRow}">
+                            <Button Margin="0,0,0,8" Padding="13,11" HorizontalContentAlignment="Stretch"
+                                    Command="{Binding DataContext.OpenNote, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+                                        <Style.Triggers><DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource MutedBrush}"/>
+                                        </DataTrigger></Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel>
+                                    <DockPanel LastChildFill="True">
+                                        <TextBlock DockPanel.Dock="Right" Text="&#xE718;" Style="{StaticResource Glyph}" Margin="5,0,0,0"
+                                                   Visibility="{Binding Note.IsPinned, Converter={StaticResource WhenTrue}}" ToolTip="Закреплено"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="&#xE735;" Style="{StaticResource Glyph}" Margin="5,0,0,0"
+                                                   Visibility="{Binding Note.IsFavorite, Converter={StaticResource WhenTrue}}" ToolTip="Избранное"/>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Preview}" Style="{StaticResource SubtleText}" TextTrimming="CharacterEllipsis" Margin="0,4,0,8"/>
+                                    <TextBlock Text="{Binding DateLabel}" Style="{StaticResource SubtleText}" FontSize="11"/>
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+        <Grid Grid.Column="2" Margin="0,17,17,14">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Border CornerRadius="16" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect Color="#211426" BlurRadius="17" ShadowDepth="2" Opacity="0.45"/>
+                </Border.Effect>
+            </Border>
+            <ContentControl Content="{Binding Editor}" Focusable="False"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <ContentControl.Style>
+                    <Style TargetType="ContentControl">
+                        <Style.Triggers><DataTrigger Binding="{Binding Editor}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger></Style.Triggers>
+                    </Style>
+                </ContentControl.Style>
+                <ContentControl.ContentTemplate>
+                    <DataTemplate DataType="{x:Type vm:NoteEditor}">
+                        <views:NoteEditorView/>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers><DataTrigger Binding="{Binding Editor}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger></Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <Border Background="{DynamicResource AccentBrush}" CornerRadius="16" Width="58" Height="58" Margin="0,0,0,16">
+                    <TextBlock Text="&#xE70B;" Style="{StaticResource Glyph}" FontSize="24" HorizontalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="Откройте заметку" HorizontalAlignment="Center" FontSize="22" FontWeight="SemiBold"/>
+                <Button Content="Создать заметку" Command="{Binding CreateNote}" Style="{StaticResource PrimaryButton}"
+                        HorizontalAlignment="Center" Margin="0,16,0,0"/>
+            </StackPanel>
+            <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" Margin="8,8,6,0"
+                       AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource SubtleText}">
+                        <Setter Property="FontSize" Value="12"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasError}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+    </Grid>
+</Window>
