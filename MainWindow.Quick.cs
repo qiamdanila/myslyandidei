@@ -40,9 +40,7 @@ public partial class MainWindow
             return;
         }
         if (_tray is not null) return;
-        using var ico = Application.GetResourceStream(BrandVisual.IconUri)!.Stream;
-        using var source = new System.Drawing.Icon(ico, 32, 32);
-        _trayIcon ??= (System.Drawing.Icon)source.Clone();
+        _trayIcon ??= BrandVisual.CreateTrayIcon();
         var menu = new Forms.ContextMenuStrip();
         void Dispatch(Action action) => Dispatcher.BeginInvoke(action);
         menu.Items.Add("Открыть блокнот", null, (_, _) => Dispatch(ShowNotebook));

@@ -21,6 +21,26 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--quick-visual")
+        {
+            Run("QuickVisual", folder =>
+            {
+                var (application, store, vm, window) = OpenTestWindow(folder);
+                if (args.Contains("--legacy-bounds"))
+                {
+                    var work = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
+                    var dpi = VisualTreeHelper.GetDpi(window);
+                    store.SaveSetting("quick.bounds", new QuickBounds(work.Left + 10, work.Top + 10,
+                        (int)Math.Round(460 * dpi.DpiScaleX), (int)Math.Round(400 * dpi.DpiScaleY), LayoutVersion: 1));
+                }
+                CheckQuickWindow(window, store, vm, args.Skip(1).FirstOrDefault(), waitForAutosave: false);
+                Check(store.ReadSetting<QuickBounds>("quick.bounds") is { LayoutVersion: 2, UseDefaultHeight: true },
+                    "The migrated or default height remains the default at the next launch");
+                window.Close();
+                application.Shutdown();
+            });
+            return;
+        }
         Run(nameof(StorageRoundTrip), StorageRoundTrip);
         Run(nameof(MigrationPreservesOldNotes), MigrationPreservesOldNotes);
         Run(nameof(LayoutMigrationPreservesAttachments), LayoutMigrationPreservesAttachments);
@@ -30,7 +50,7 @@ internal static class Program
         Run(nameof(DraftRecovery), DraftRecovery);
         Run(nameof(NotebookCommands), NotebookCommands);
         Run(nameof(FailedSaveRetainsEdits), FailedSaveRetainsEdits);
-        Run(nameof(WindowAndEditor), folder => WindowAndEditor(folder, args.FirstOrDefault()));
+        Run(nameof(WindowAndEditor), folder => WindowAndEditor(folder, args.FirstOrDefault(), args.Skip(1).FirstOrDefault()));
     }
 
     private static void LayoutMigrationPreservesAttachments(string folder)
@@ -288,7 +308,7 @@ internal static class Program
         Check(store.ReadNotes().Single().Title == edited.Title, "Save after retry");
     }
 
-    private static void WindowAndEditor(string folder, string? screenshot)
+    private static (App App, SqliteNotebookStore Store, NotebookViewModel ViewModel, MainWindow Window) OpenTestWindow(string folder)
     {
         var application = new App();
         application.InitializeComponent();
@@ -300,6 +320,12 @@ internal static class Program
         window.AttachPersonal(store, new RecoveryDraft(Path.Combine(folder, "quick-recovery.json")));
         window.Show();
         window.UpdateLayout();
+        return (application, store, vm, window);
+    }
+
+    private static void WindowAndEditor(string folder, string? screenshot, string? quickScreenshot)
+    {
+        var (application, store, vm, window) = OpenTestWindow(folder);
         vm.CreateNote.Execute(null);
         window.UpdateLayout();
         var editor = Find<NoteEditorView>(window) ?? throw new Exception("Editor template did not load");
@@ -392,7 +418,7 @@ internal static class Program
         CheckAdvancedDocumentValidation();
         CheckWebPDecoding();
         CheckImagePaste(window, store, vm);
-        CheckQuickWindow(window, store, vm);
+        CheckQuickWindow(window, store, vm, quickScreenshot);
         window.Close();
         application.Shutdown();
     }
@@ -536,7 +562,21 @@ internal static class Program
         throw new InvalidOperationException("The document accepted an unsupported UI element.");
     }
 
-    private static void CheckQuickWindow(MainWindow main, SqliteNotebookStore store, NotebookViewModel vm)
+    private static void CheckQuickWindow(MainWindow main, SqliteNotebookStore store, NotebookViewModel vm,
+        string? screenshot, bool waitForAutosave = true)
+    {
+        // The integration run drives its own commands and must not consume input from the desktop session.
+        void IgnoreDesktopInput(object sender, PreProcessInputEventArgs e)
+        {
+            if (e.StagingItem.Input is KeyEventArgs or MouseButtonEventArgs) e.Cancel();
+        }
+        InputManager.Current.PreProcessInput += IgnoreDesktopInput;
+        try { CheckQuickCommands(main, store, vm, screenshot, waitForAutosave); }
+        finally { InputManager.Current.PreProcessInput -= IgnoreDesktopInput; }
+    }
+
+    private static void CheckQuickCommands(MainWindow main, SqliteNotebookStore store, NotebookViewModel vm,
+        string? screenshot, bool waitForAutosave)
     {
         var handle = new WindowInteropHelper(main).Handle;
         const uint modifiers = 0x4007;
@@ -546,37 +586,51 @@ internal static class Program
             UnregisterHotKeyForTest(handle, probeId);
             throw new InvalidOperationException("The app did not reserve the global hotkey.");
         }
-        main.Hide();
-        SendMessage(handle, 0x0312, 0x4D4E, 0);
-        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-        var quick = Application.Current.Windows.OfType<QuickNoteWindow>().Single();
-        Check(quick.IsVisible && quick.Topmost, "The hotkey message opens the quick window with the main window hidden");
-        var box = ((DockPanel)quick.Content).Children.OfType<TextBox>().Single();
-        box.Text = "Быстрая запись " + Guid.NewGuid().ToString("N");
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        var frame = new DispatcherFrame();
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        timer.Tick += (_, _) =>
+        var launcher = (Button)main.FindName("QuickNoteButton");
+        void OpenQuick()
         {
-            if (store.ReadNotes().Any(note => note.PlainText == box.Text) || DateTime.UtcNow > deadline)
-                frame.Continue = false;
-        };
-        timer.Start();
-        Dispatcher.PushFrame(frame);
-        timer.Stop();
+            main.Hide();
+            if (waitForAutosave)
+            {
+                SendMessage(handle, 0x0312, 0x4D4E, 0);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            }
+            else launcher.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        OpenQuick();
+        var quick = Application.Current.Windows.OfType<QuickNoteWindow>().Single();
+        Check(quick.IsVisible && quick.Topmost,
+            "The quick window opens and remains pinned with the main window hidden");
+        var box = (TextBox)quick.FindName("BodyBox");
+        var title = (TextBox)quick.FindName("TitleBox");
+        CheckQuickPlaceholder(quick, box);
+        title.Text = "Идеи на сегодня";
+        box.Text = "Набросать план на неделю.\n\nВернуться к заметкам после встречи и выбрать одну идею для следующего шага.";
+        if (waitForAutosave)
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            var frame = new DispatcherFrame();
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            timer.Tick += (_, _) =>
+            {
+                if (store.ReadNotes().Any(note => note.PlainText == box.Text) || DateTime.UtcNow > deadline)
+                    frame.Continue = false;
+            };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+            timer.Stop();
+        }
+        else Check(quick.Commit(), "The quick note can commit its draft");
         var note = store.ReadNotes().Single(note => note.PlainText == box.Text);
+        Check(note.Title == title.Text, "The quick note saves title and body");
+        CheckQuickAppearance(main, quick, screenshot);
         quick.Close();
-        SendMessage(handle, 0x0312, 0x4D4E, 0);
-        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        OpenQuick();
         Check(quick.IsVisible && store.ReadNotes().Count(item => item.Id == note.Id) == 1, "Reopening quick window preserves its note");
-        var bottom = ((DockPanel)quick.Content).Children.OfType<StackPanel>().Last();
-        var open = bottom.Children.OfType<WrapPanel>().Single().Children.OfType<Button>()
-            .Single(button => Equals(button.Content, "Открыть в блокноте"));
+        var open = (Button)quick.FindName("OpenButton");
         open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(main.IsVisible && vm.Editor?.Id == note.Id, "Open the saved quick note in the main editor");
-        main.Hide();
-        SendMessage(handle, 0x0312, 0x4D4E, 0);
-        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        OpenQuick();
         box.Text = "Сохранить без открытия блокнота";
         var finish = quick.InputBindings.OfType<KeyBinding>().Single(binding =>
             binding.Key == Key.Enter && binding.Modifiers == ModifierKeys.Control);
@@ -584,6 +638,85 @@ internal static class Program
         Check(!main.IsVisible && !quick.IsVisible &&
               store.ReadNotes().Count(item => item.PlainText == "Сохранить без открытия блокнота") == 1,
             "Ctrl+Enter saves once and does not show the main window");
+        OpenQuick();
+        box.Text = "Сохранить кнопкой";
+        ((Button)quick.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!main.IsVisible && !quick.IsVisible && store.ReadNotes().Count(item => item.PlainText == "Сохранить кнопкой") == 1,
+            "The primary button saves once and closes only the quick window");
+    }
+
+    private static void CheckQuickPlaceholder(QuickNoteWindow window, TextBox body)
+    {
+        window.UpdateLayout();
+        var placeholder = (TextBox)window.FindName("BodyPlaceholder");
+        Check(placeholder.IsVisible, "An empty quick note displays the placeholder");
+        var area = (UIElement)window.Content;
+        var caret = body.TranslatePoint(body.GetRectFromCharacterIndex(0).TopLeft, area);
+        var hint = placeholder.TranslatePoint(placeholder.GetRectFromCharacterIndex(0).TopLeft, area);
+        Check(Math.Abs(caret.X - hint.X) < 1 && Math.Abs(caret.Y - hint.Y) < 1,
+            $"The placeholder and first insertion point have the same origin ({hint} and {caret})");
+        Check(body.FontFamily.Equals(placeholder.FontFamily) && body.FontSize == placeholder.FontSize &&
+              body.Padding == placeholder.Padding && body.VerticalContentAlignment == placeholder.VerticalContentAlignment,
+            "The placeholder inherits the editor's text layout");
+    }
+
+    private static void CheckQuickAppearance(MainWindow main, QuickNoteWindow quick, string? screenshot)
+    {
+        quick.UpdateLayout();
+        var root = (FrameworkElement)quick.Content;
+        var hwnd = new WindowInteropHelper(quick).Handle;
+        var region = CreateRectRgn(0, 0, 0, 0);
+        try
+        {
+            Check(region != 0 && GetWindowRgn(hwnd, region) != 0 && !PtInRegion(region, 0, 0) && PtInRegion(region, 100, 100),
+                "The native quick window clips its outside corners");
+        }
+        finally { if (region != 0) DeleteObject(region); }
+        var dpi = VisualTreeHelper.GetDpi(root);
+        var work = System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea;
+        var expectedWidth = Math.Min(460, work.Width / dpi.DpiScaleX);
+        var expectedHeight = Math.Min(650, work.Height / dpi.DpiScaleY);
+        Check(Math.Abs(root.ActualWidth - expectedWidth) <= 1 && Math.Abs(root.ActualHeight - expectedHeight) <= 1,
+            $"The default size fits the monitor at up to 460 × 650 DIP ({root.ActualWidth:0.##} × {root.ActualHeight:0.##})");
+        nint Hit(double x, double y)
+        {
+            var screen = root.PointToScreen(new Point(x, y));
+            var coordinates = unchecked((int)((uint)(ushort)(int)screen.X | ((uint)(ushort)(int)screen.Y << 16)));
+            return SendMessage(hwnd, 0x0084, 0, coordinates);
+        }
+        Check(Hit(200, 21) == 2, "The custom header is a native drag surface");
+        Check(Hit(200, 2) == 12, "The transparent window retains a native resize edge");
+        foreach (var window in new Window[] { main, quick })
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            Check(SendMessage(handle, 0x007f, 0, 0) != 0 && SendMessage(handle, 0x007f, 1, 0) != 0,
+                "The window exposes native small and large icons");
+        }
+        using var trayIcon = BrandVisual.CreateTrayIcon();
+        Check(trayIcon.Handle != 0 && BrandVisual.Mark.PixelWidth >= 256, "The tray icon and high-resolution in-app logo load");
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(root.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        bitmap.Render(root);
+        var pixel = new byte[4];
+        bitmap.CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 4, 0);
+        Check(pixel[3] == 0, "The outside corner is transparent");
+        if (screenshot is not null)
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(screenshot);
+            encoder.Save(file);
+        }
+        try
+        {
+            var selected = AppearanceSettings.Presets.Single(theme => theme.Name == "Sage");
+            selected.Apply();
+            quick.UpdateLayout();
+            var surface = ((Grid)root).Children.OfType<Border>().First();
+            Check(surface.Background is SolidColorBrush brush && brush.Color == FormattingDialogs.ParseColor(selected.Background)!.Color,
+                "The quick window follows live theme changes");
+        }
+        finally { AppearanceSettings.Presets[0].Apply(); }
     }
 
     [DllImport("user32.dll", EntryPoint = "RegisterHotKey")]
@@ -592,6 +725,10 @@ internal static class Program
     private static extern bool UnregisterHotKeyForTest(nint hwnd, int id);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendMessage(nint hwnd, uint message, nint wparam, nint lparam);
+    [DllImport("user32.dll")] private static extern int GetWindowRgn(nint hwnd, nint region);
+    [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] private static extern bool PtInRegion(nint region, int x, int y);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint handle);
 
     private static void CheckExtendedFormatting(MainWindow window, NotebookViewModel vm, Guid otherId)
     {

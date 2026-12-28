@@ -20,6 +20,7 @@
     <PackageReference Include="SkiaSharp" Version="4.151.2" />
     <Compile Remove="Tests/**/*.cs" />
     <Resource Include="Assets\myslyandidei.ico" />
+    <Resource Include="Assets\myslyandidei-mark.png" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
   </ItemGroup>

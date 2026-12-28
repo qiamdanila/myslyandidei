@@ -165,7 +165,7 @@
                 </ScrollViewer>
                 <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
                     <StackPanel>
-                    <Button Style="{StaticResource NavigationButton}" Click="OpenQuick"
+                    <Button x:Name="QuickNoteButton" Style="{StaticResource NavigationButton}" Click="OpenQuick"
                             ToolTip="По умолчанию Ctrl+Alt+N. Настройки доступны в контекстном меню.">
                         <Button.ContextMenu>
                             <ContextMenu>
