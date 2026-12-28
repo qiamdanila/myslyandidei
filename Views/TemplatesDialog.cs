@@ -12,11 +12,11 @@ internal static class TemplatesDialog
     {
         var panel = new StackPanel { Margin = new Thickness(22) };
         var window = FormattingDialogs.Dialog(owner, "Шаблоны заметок", panel, 510);
-        var list = new ListBox { Height = 282, DisplayMemberPath = nameof(NoteTemplate.Name),
-            Background = (System.Windows.Media.Brush)owner.FindResource("PanelBrush"),
-            Foreground = (System.Windows.Media.Brush)owner.FindResource("TextBrush") };
+        var list = new ListBox { Height = 282, DisplayMemberPath = nameof(NoteTemplate.Name) };
+        list.SetResourceReference(Control.BackgroundProperty, "PanelBrush");
+        list.SetResourceReference(Control.ForegroundProperty, "TextBrush");
         panel.Children.Add(list);
-        void Refresh() { list.ItemsSource = NoteTemplate.BuiltIns.Concat(store.ReadTemplates()).ToArray(); list.SelectedIndex = 0; }
+        void Refresh() { list.ItemsSource = BuiltInTemplates.All.Concat(store.ReadTemplates()).ToArray(); list.SelectedIndex = 0; }
         var controls = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
         panel.Children.Add(controls);
         var add = new Button { Content = "Новый шаблон" };
@@ -34,7 +34,7 @@ internal static class TemplatesDialog
         remove.Click += (_, _) =>
         {
             if (list.SelectedItem is NoteTemplate t &&
-                MessageBox.Show(window, $"Удалить шаблон «{t.Name}»?", "Шаблоны", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                new NotebookDialogs(window).Confirm($"Удалить шаблон «{t.Name}»?"))
                 Change(() => store.DeleteTemplate(t.Id));
         };
         list.SelectionChanged += (_, _) => edit.IsEnabled = remove.IsEnabled = list.SelectedItem is NoteTemplate { BuiltIn: false };

@@ -8,8 +8,16 @@ namespace myslyandidei.Views;
 
 public sealed class NotebookDialogs(Window owner) : INotebookDialogs
 {
-    public bool Confirm(string message) => MessageBox.Show(owner, message, "мысли and идеи", MessageBoxButton.YesNo,
-        MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    public bool Confirm(string message)
+    {
+        var content = new StackPanel { Margin = new Thickness(22) };
+        var dialog = FormattingDialogs.Dialog(owner, "Подтверждение", content);
+        content.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        var yes = FormattingDialogs.AddActions(content, dialog, "Удалить");
+        yes.IsDefault = false;
+        yes.Click += (_, _) => dialog.DialogResult = true;
+        return dialog.ShowDialog() == true;
+    }
 
     public string? ChooseBackup()
     {
@@ -26,14 +34,8 @@ public sealed class NotebookDialogs(Window owner) : INotebookDialogs
 
     public string? AskName(string title, string initial)
     {
-        var dialog = new Window
-        {
-            Title = title, Owner = owner, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, SizeToContent = SizeToContent.Height,
-            Width = 400, FontSize = 14, FontFamily = new FontFamily("Segoe UI"),
-            Background = (Brush)owner.FindResource("SidebarBrush")
-        };
         var layout = new StackPanel { Margin = new Thickness(22) };
+        var dialog = FormattingDialogs.Dialog(owner, title, layout, 400);
         layout.Children.Add(new TextBlock { Text = "Название", Margin = new Thickness(0, 0, 0, 8) });
         var input = new TextBox { Text = initial, MaxLength = 100, MinHeight = 38 };
         System.Windows.Automation.AutomationProperties.SetName(input, "Название");

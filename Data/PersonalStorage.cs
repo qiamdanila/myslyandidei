@@ -43,12 +43,23 @@ public sealed partial class SqliteNotebookStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id,name,kind,width,length(content) FROM attachments WHERE note_id=$note ORDER BY rowid";
+        command.CommandText = "SELECT id,name,kind,width,length(content),placement FROM attachments WHERE note_id=$note ORDER BY rowid";
         command.Parameters.AddWithValue("$note", note);
         using var reader = command.ExecuteReader();
         var attachments = new List<NoteAttachment>();
         while (reader.Read())
-            attachments.Add(new(reader.GetGuid(0), note, reader.GetString(1), reader.GetBoolean(2), reader.GetDouble(3), reader.GetInt64(4)));
+        {
+            ImagePlacement? placement = null;
+            if (!reader.IsDBNull(5))
+            {
+                try { placement = JsonSerializer.Deserialize<ImagePlacement>(reader.GetString(5)); }
+                catch (JsonException) { }
+            }
+            attachments.Add(new NoteAttachment(reader.GetGuid(0), note, reader.GetString(1), reader.GetBoolean(2), reader.GetDouble(3), reader.GetInt64(4))
+            {
+                Placement = placement is { IsValid: true } && !reader.GetBoolean(2) ? placement : null
+            });
+        }
         return attachments;
     }
 
@@ -62,7 +73,7 @@ public sealed partial class SqliteNotebookStore
         WriteAtomic(copy, bytes);
         try
         {
-            Execute("INSERT INTO attachments VALUES ($id,$note,$name,$kind,$width,$bytes)", ("$id", attachment.Id),
+            Execute("INSERT INTO attachments (id,note_id,name,kind,width,content) VALUES ($id,$note,$name,$kind,$width,$bytes)", ("$id", attachment.Id),
                 ("$note", note), ("$name", attachment.Name), ("$kind", pdf), ("$width", attachment.Width), ("$bytes", bytes));
         }
         catch { File.Delete(copy); throw; }
@@ -88,6 +99,15 @@ public sealed partial class SqliteNotebookStore
 
     public void ResizeAttachment(NoteAttachment attachment, double width) =>
         Execute("UPDATE attachments SET width=$width WHERE id=$id", ("$id", attachment.Id), ("$width", Math.Clamp(width, 64, 500)));
+
+    public void PlaceAttachment(NoteAttachment attachment, ImagePlacement? placement)
+    {
+        if (attachment.IsPdf || placement is { IsValid: false })
+            throw new IOException("Недопустимое положение изображения.");
+        Execute("UPDATE attachments SET placement=$placement WHERE id=$id AND note_id=$note AND kind=0",
+            ("$placement", placement is null ? null : JsonSerializer.Serialize(placement)),
+            ("$id", attachment.Id), ("$note", attachment.NoteId));
+    }
 
     public void DeleteAttachment(NoteAttachment attachment)
     {

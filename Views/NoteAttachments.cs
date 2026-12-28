@@ -79,6 +79,8 @@ public partial class NoteEditorView
     private void RefreshAttachments()
     {
         AttachmentStrip.Children.Clear();
+        FloatingCanvas.Children.Clear();
+        _floating.Clear();
         var host = AttachmentHost;
         var attachmentVisibility = host?.PersonalStore is null ? Visibility.Collapsed : Visibility.Visible;
         AttachmentButton.Visibility = SaveTemplateMenuItem.Visibility = attachmentVisibility;
@@ -93,7 +95,15 @@ public partial class NoteEditorView
                 if (item.IsPdf) tile.Content = $"{item.Name} · {item.SizeLabel}";
                 else
                 {
-                    try { tile.Content = new Image { Source = DecodeAttachment(store.ReadAttachment(item), 500),
+                    try
+                    {
+                        var source = DecodeAttachment(store.ReadAttachment(item), 760);
+                        if (item.Placement is not null)
+                        {
+                            AddFloatingTile(item, source);
+                            continue;
+                        }
+                        tile.Content = new Image { Source = source,
                         Width = item.Width, MaxHeight = 88, Stretch = Stretch.Uniform }; }
                     catch (IOException) { tile.Content = $"{item.Name} · недоступно"; }
                 }
@@ -101,6 +111,7 @@ public partial class NoteEditorView
                 AttachmentStrip.Children.Add(tile);
             }
         });
+        PositionFloatingImages();
     }
 
     private void OpenAttachments(object sender, RoutedEventArgs e) => ShowAttachments(null);
@@ -130,8 +141,9 @@ public partial class NoteEditorView
             var open = new Button { Content = "Открыть PDF" };
             var copy = new Button { Content = "Сохранить копию…" };
             var remove = new Button { Content = "Удалить" };
+            var place = new Button { Content = "На лист заметки" };
             var close = new Button { Content = "Готово", IsCancel = true };
-            foreach (var button in new[] { add, open, copy, remove, close }) controls.Children.Add(button);
+            foreach (var button in new[] { add, open, copy, place, remove, close }) controls.Children.Add(button);
             bool updating = false;
             void Reload(Guid? id)
             {
@@ -144,6 +156,8 @@ public partial class NoteEditorView
                 updating = true;
                 var item = picker.SelectedItem as NoteAttachment;
                 open.IsEnabled = item?.IsPdf == true;
+                place.IsEnabled = item is { IsPdf: false };
+                place.Content = item?.Placement is null ? "На лист заметки" : "В обычные вложения";
                 copy.IsEnabled = remove.IsEnabled = item is not null;
                 label.Text = item is null ? "Вложений пока нет." : $"{item.Name} · {item.SizeLabel}";
                 widthHost.Visibility = item is { IsPdf: false } ? Visibility.Visible : Visibility.Collapsed;
@@ -166,6 +180,24 @@ public partial class NoteEditorView
                 var files = new OpenFileDialog { Multiselect = true, Filter = "Изображения и PDF|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.pdf" };
                 if (files.ShowDialog(window) == true) { AddFiles(files.FileNames); Reload(null); }
             };
+            place.Click += (_, _) =>
+            {
+                if (picker.SelectedItem is not NoteAttachment { IsPdf: false } item) return;
+                main.PersonalAction(() =>
+                {
+                    if (item.Placement is not null) store.PlaceAttachment(item, null);
+                    else
+                    {
+                        var image = DecodeAttachment(store.ReadAttachment(item), 500);
+                        var ratio = image.PixelHeight / (double)image.PixelWidth;
+                        var startWidth = Math.Clamp(Math.Min(Math.Clamp(item.Width, 70, 260), 800 / ratio), 1, 260);
+                        var nextLayer = store.ReadAttachments(note.Id).Max(x => x.Placement?.Layer ?? 0) + 1;
+                        store.PlaceAttachment(item, new ImagePlacement(490, Math.Clamp(Body.VerticalOffset / BoardScale + 25, 0, 30000),
+                            startWidth, Math.Clamp(startWidth * ratio, 1, 3000), 0, nextLayer));
+                    }
+                    Reload(item.Id);
+                });
+            };
             open.Click += (_, _) =>
             {
                 if (picker.SelectedItem is NoteAttachment { IsPdf: true } item)
@@ -185,7 +217,7 @@ public partial class NoteEditorView
             remove.Click += (_, _) =>
             {
                 if (picker.SelectedItem is NoteAttachment item &&
-                    MessageBox.Show(window, $"Удалить вложение «{item.Name}»?", "Вложения", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    new NotebookDialogs(window).Confirm($"Удалить вложение «{item.Name}»?"))
                     main.PersonalAction(() => { store.DeleteAttachment(item); Reload(null); });
             };
             Reload(selected);
@@ -193,6 +225,7 @@ public partial class NoteEditorView
             {
                 label.Text = "Вложений пока нет.";
                 open.IsEnabled = copy.IsEnabled = remove.IsEnabled = false;
+                place.IsEnabled = false;
                 widthHost.Visibility = Visibility.Collapsed;
             }
             window.ShowDialog();

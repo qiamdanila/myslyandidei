@@ -32,6 +32,9 @@ public sealed record AppearanceSettings(string Name, string Background, string S
         resources["MutedBrush"] = original ? FormattingDialogs.ParseColor("#A995B5")! : new SolidColorBrush(Mix(text, editor, .18));
         resources["LineBrush"] = original ? FormattingDialogs.ParseColor("#4A3A51")! : new SolidColorBrush(Mix(editor, text, .16));
         resources["PrimaryBrush"] = original ? FormattingDialogs.ParseColor("#735783")! : new SolidColorBrush(accent);
+        resources["ErrorBrush"] = FormattingDialogs.ParseColor(Luminance(editor) > .40 ? "#8A2432" : "#F3A5AE")!;
+        resources["PanelShadowColor"] = original ? Color.FromRgb(33, 20, 38) :
+            Mix(FormattingDialogs.ParseColor(Background)!.Color, Colors.Black, .35);
         resources["InterfaceFont"] = new FontFamily(InterfaceFont);
         resources["DefaultNoteFont"] = new FontFamily(NoteFont);
         resources["DefaultNoteSize"] = NotePoints / .75;
@@ -109,7 +112,8 @@ internal static class AppearanceDialog
         content.Children.Add(density);
         var reset = new Button { Content = "Восстановить оригинальную тему", HorizontalAlignment = HorizontalAlignment.Left };
         content.Children.Add(reset);
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = (Brush)owner.FindResource("ErrorBrush") };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        status.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
         content.Children.Add(status);
         var save = FormattingDialogs.AddActions(content, dialog, "Сохранить");
         var updating = false;
@@ -120,7 +124,8 @@ internal static class AppearanceDialog
             var validSize = double.TryParse(size.Text, out var points);
             var custom = new AppearanceSettings(theme.SelectedItem as string ?? "Своя тема",
                 colorFields[0].Text, colorFields[1].Text, colorFields[2].Text, colorFields[3].Text, colorFields[4].Text,
-                uiFont.SelectedItem as string ?? "Segoe UI", noteFont.SelectedItem as string ?? "Segoe UI", points, density.SelectedIndex);
+                FormattingDialogs.SelectedFont(uiFont) ?? original.InterfaceFont,
+                FormattingDialogs.SelectedFont(noteFont) ?? original.NoteFont, points, density.SelectedIndex);
             pending = validSize && custom.IsReadable() ? custom : null;
             save.IsEnabled = pending is not null;
             status.Text = pending is null ? "Введите цвета #RRGGBB, размер 6–72 пт и обеспечьте контраст текста не менее 4,5:1." : "";

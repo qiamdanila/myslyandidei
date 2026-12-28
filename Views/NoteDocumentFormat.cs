@@ -22,7 +22,8 @@ internal static class NoteDocumentFormat
         "Section", "Paragraph", "Run", "Span", "Bold", "Italic", "Underline", "LineBreak",
         "List", "ListItem", "TextDecoration", "TextDecorationCollection", "SolidColorBrush",
         "Span.TextDecorations", "Run.TextDecorations", "Paragraph.TextDecorations",
-        "Span.Foreground", "Span.Background", "Run.Foreground", "Run.Background"
+        "Span.Foreground", "Span.Background", "Run.Foreground", "Run.Background",
+        "Table", "Table.Columns", "TableColumn", "TableRowGroup", "TableRow", "TableCell"
     };
     private static readonly HashSet<string> Attributes = new(StringComparer.Ordinal)
     {
@@ -32,7 +33,8 @@ internal static class NoteDocumentFormat
         "KeepTogether", "KeepWithNext", "IsHyphenationEnabled", "BreakPageBefore", "BreakColumnBefore",
         "MarkerStyle", "MarkerOffset", "StartIndex", "Location", "PenOffset", "PenOffsetUnit",
         "PenThicknessUnit", "Color", "Opacity",
-        "NumberSubstitution.CultureSource", "NumberSubstitution.Substitution"
+        "NumberSubstitution.CultureSource", "NumberSubstitution.Substitution",
+        "CellSpacing", "Width", "ColumnSpan", "RowSpan"
     };
 
     internal static string Save(TextRange range)
@@ -73,6 +75,8 @@ internal static class NoteDocumentFormat
                     throw new InvalidDataException($"Неизвестное свойство заметки: {name}.");
             }
         }
+        // The serialized root carries the old inherited foreground. Inline colors remain explicit.
+        if (root.Name == Presentation + "Section") root.Attribute("Foreground")?.Remove();
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(root.ToString(SaveOptions.DisableFormatting)));
         range.Load(stream, DataFormats.Xaml);
     }

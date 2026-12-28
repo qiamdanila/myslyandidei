@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -22,6 +23,7 @@ internal static class Program
     {
         Run(nameof(StorageRoundTrip), StorageRoundTrip);
         Run(nameof(MigrationPreservesOldNotes), MigrationPreservesOldNotes);
+        Run(nameof(LayoutMigrationPreservesAttachments), LayoutMigrationPreservesAttachments);
         Run(nameof(AppearanceAndTemplates), AppearanceAndTemplates);
         Run(nameof(AttachmentsSurviveBackup), AttachmentsSurviveBackup);
         Run(nameof(CalendarFiltersDates), CalendarFiltersDates);
@@ -29,6 +31,32 @@ internal static class Program
         Run(nameof(NotebookCommands), NotebookCommands);
         Run(nameof(FailedSaveRetainsEdits), FailedSaveRetainsEdits);
         Run(nameof(WindowAndEditor), folder => WindowAndEditor(folder, args.FirstOrDefault()));
+    }
+
+    private static void LayoutMigrationPreservesAttachments(string folder)
+    {
+        var path = Path.Combine(folder, "notebook.sqlite");
+        var store = new SqliteNotebookStore(path);
+        var note = Note.Create() with { Title = "Старая заметка с вложением" };
+        store.Save(note);
+        var photo = store.AddAttachment(note.Id, "фото.png", false, [1, 2, 3]);
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE attachments DROP COLUMN placement; PRAGMA user_version=2;";
+            command.ExecuteNonQuery();
+        }
+        store = new SqliteNotebookStore(path);
+        var preserved = store.ReadAttachments(note.Id).Single();
+        Check(store.ReadNotes().Single().Title == note.Title && preserved.Id == photo.Id && preserved.Placement is null,
+            "Migration preserves older notes and ordinary attachments");
+        var migrationCopy = Directory.GetFiles(Path.Combine(folder, "Backups")).Single();
+        using var snapshot = new SqliteConnection($"Data Source={migrationCopy};Mode=ReadOnly;Pooling=False");
+        snapshot.Open();
+        using var version = snapshot.CreateCommand();
+        version.CommandText = "PRAGMA user_version";
+        Check((long)version.ExecuteScalar()! == 2, "Migration backup preserves schema 2");
     }
 
     private static void CalendarFiltersDates(string folder)
@@ -61,6 +89,8 @@ internal static class Program
         var picture = store.AddAttachment(note.Id, "пример.png", false, image);
         var pdf = store.AddAttachment(note.Id, "документ.pdf", true, "%PDF-1.7"u8.ToArray());
         store.ResizeAttachment(picture, 240);
+        var placement = new ImagePlacement(420.5, 800, 192, 128, -30, 7);
+        store.PlaceAttachment(picture, placement);
         var copy = store.MaterializeAttachment(picture);
         Check(File.Exists(copy), "Managed attachment copy exists");
         var backup = Path.Combine(folder, "backup.sqlite");
@@ -69,9 +99,12 @@ internal static class Program
         store.DeleteAttachment(pdf);
         var restored = new SqliteNotebookStore(backup);
         var items = restored.ReadAttachments(note.Id);
-        Check(items.Count == 2 && items[0].Width == 240 && restored.ReadAttachment(items[0]).SequenceEqual(image),
+        Check(items.Count == 2 && items[0].Width == 240 && items[0].Placement == placement &&
+            restored.ReadAttachment(items[0]).SequenceEqual(image),
             "The backup restores attachment data and size without managed copies");
         Check(File.Exists(restored.MaterializeAttachment(items[0])), "Restore managed copy from SQLite");
+        restored.PlaceAttachment(items[0], null);
+        Check(restored.ReadAttachments(note.Id)[0].Placement is null, "Switch back to a normal attachment");
         restored.Delete(note.Id);
         Check(restored.ReadAttachments(note.Id).Count == 0, "Deleting a note removes linked attachment rows");
     }
@@ -97,6 +130,11 @@ internal static class Program
         Check(store.ReadTemplates().Single().Name == "Изменённый", "Edit template");
         store.DeleteTemplate(loaded.Id);
         Check(store.ReadTemplates().Count == 0 && NoteTemplate.BuiltIns.Count == 10, "Delete custom template and retain presets");
+        var travel = BuiltInTemplates.All.Single(item => item.Name == "План путешествия");
+        var doc = new FlowDocument();
+        NoteDocumentFormat.Load(new TextRange(doc.ContentStart, doc.ContentEnd), travel.RichText);
+        Check(doc.Blocks.OfType<Table>().Count() == 2 && travel.Checklist.Length > 0, "Travel template has two editable tables and a checklist");
+        Check(BuiltInTemplates.All.Single(item => item.Name == "Список покупок").Checklist.Length > 0, "Shopping template remains a checklist");
     }
 
     private static void MigrationPreservesOldNotes(string folder)
@@ -347,12 +385,101 @@ internal static class Program
         CheckEditorResize(window, editor, vm.Editor!);
         CheckLegacySpacing(window, vm, id);
         CheckExtendedFormatting(window, vm, id);
+        CheckEditableTables(window, vm, id);
+        CheckDefaultForeground();
+        CheckFontSearch(window);
+        CheckLiveTheme(window);
         CheckAdvancedDocumentValidation();
         CheckWebPDecoding();
         CheckImagePaste(window, store, vm);
         CheckQuickWindow(window, store, vm);
         window.Close();
         application.Shutdown();
+    }
+
+    private static void CheckLiveTheme(MainWindow window)
+    {
+        var sage = AppearanceSettings.Presets.Single(theme => theme.Name == "Sage");
+        try
+        {
+            sage.Apply();
+            window.UpdateLayout();
+            var body = (RichTextBox)Find<NoteEditorView>(window)!.FindName("Body");
+            Check(window.Background is SolidColorBrush surface && surface.Color == FormattingDialogs.ParseColor(sage.Background)!.Color &&
+                  body.Document.Foreground is SolidColorBrush text && text.Color == FormattingDialogs.ParseColor(sage.Text)!.Color,
+                "Existing window and opened editor reflect live theme changes");
+        }
+        finally { AppearanceSettings.Presets[0].Apply(); }
+    }
+
+    private static void CheckFontSearch(MainWindow owner)
+    {
+        var picker = FormattingDialogs.FontPicker("Segoe UI");
+        var panel = new StackPanel();
+        panel.Children.Add(picker);
+        var dialog = FormattingDialogs.Dialog(owner, "Шрифты", panel);
+        dialog.Show();
+        try
+        {
+            dialog.UpdateLayout();
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            var input = (TextBox)picker.Template.FindName("PART_EditableTextBox", picker);
+            Check(input.Focus(), "Font search textbox takes focus");
+            input.Text = "Ari";
+            Check(picker.Items.Count > 0 && picker.Items.Cast<string>().All(name =>
+                name.Contains("Ari", StringComparison.CurrentCultureIgnoreCase)), "Typing filters the installed font list");
+        }
+        finally { dialog.Close(); }
+    }
+
+    private static void CheckDefaultForeground()
+    {
+        var source = new FlowDocument(new Paragraph(new Run("Обычный "))) { Foreground = Brushes.White };
+        ((Paragraph)source.Blocks.FirstBlock).Inlines.Add(new Run("чёрный") { Foreground = Brushes.Black });
+        var serialized = NoteDocumentFormat.Save(new TextRange(source.ContentStart, source.ContentEnd));
+        var current = new FlowDocument { Foreground = Brushes.Plum };
+        NoteDocumentFormat.Load(new TextRange(current.ContentStart, current.ContentEnd), serialized);
+        var paragraph = current.Blocks.OfType<Paragraph>().Single();
+        var first = paragraph.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+        var last = paragraph.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+        Check(new TextRange(first, first.GetPositionAtOffset(1)!).GetPropertyValue(TextElement.ForegroundProperty)
+                  is SolidColorBrush normal && normal.Color == Colors.Plum &&
+              new TextRange(last.GetPositionAtOffset(-1)!, last).GetPropertyValue(TextElement.ForegroundProperty)
+                  is SolidColorBrush explicitColor && explicitColor.Color == Colors.Black,
+            "Default text follows the current theme and explicit black is preserved");
+    }
+
+    private static void CheckEditableTables(MainWindow window, NotebookViewModel vm, Guid otherId)
+    {
+        vm.CreateNote.Execute(null);
+        window.UpdateLayout();
+        var editor = Find<NoteEditorView>(window)!;
+        var body = (RichTextBox)editor.FindName("Body");
+        editor.InsertTable(2, 2);
+        editor.ChangeTable("table:row-add");
+        editor.ChangeTable("table:column-add");
+        var table = body.Document.Blocks.OfType<Table>().Single();
+        Check(table.RowGroups[0].Rows.Count == 3 && table.RowGroups[0].Rows[0].Cells.Count == 3, "Add table row and column");
+        editor.ChangeTable("table:column-remove");
+        editor.ChangeTable("table:row-remove");
+        var cell = table.RowGroups[0].Rows[0].Cells[0];
+        var range = new TextRange(cell.Blocks.FirstBlock!.ContentStart, cell.Blocks.FirstBlock.ContentEnd);
+        range.Text = "Текст ячейки";
+        range.ApplyPropertyValue(TextElement.ForegroundProperty, Brushes.CornflowerBlue);
+        var id = vm.Editor!.Id;
+        Check(vm.Flush(), "Save editable table");
+        vm.OpenNote.Execute(vm.Rows.Single(row => row.Note.Id == otherId));
+        vm.OpenNote.Execute(vm.Rows.Single(row => row.Note.Id == id));
+        window.UpdateLayout();
+        editor = Find<NoteEditorView>(window)!;
+        body = (RichTextBox)editor.FindName("Body");
+        table = body.Document.Blocks.OfType<Table>().Single();
+        cell = table.RowGroups[0].Rows[0].Cells[0];
+        Check(table.RowGroups[0].Rows.Count == 2 && table.RowGroups[0].Rows[0].Cells.Count == 2 &&
+              new TextRange(cell.ContentStart, cell.ContentEnd).Text.Contains("Текст ячейки"), "Table shape and text survive reload");
+        body.CaretPosition = cell.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+        editor.ChangeTable("table:remove");
+        Check(!body.Document.Blocks.OfType<Table>().Any(), "Delete a table");
     }
 
     private static void CheckImagePaste(MainWindow window, SqliteNotebookStore store, NotebookViewModel vm)
@@ -364,6 +491,21 @@ internal static class Program
         body.RaiseEvent(new DataObjectPastingEventArgs(packet, false, DataFormats.Bitmap));
         var attached = store.ReadAttachments(vm.Editor!.Id).Single();
         Check(!attached.IsPdf && attached.Name.EndsWith(".png", StringComparison.Ordinal), "Image paste creates a PNG attachment");
+        var placement = new ImagePlacement(390, 40, 100, 100, 30, 2);
+        store.PlaceAttachment(attached, placement);
+        vm.CreateNote.Execute(null);
+        vm.OpenNote.Execute(vm.Rows.Single(row => row.Note.Id == attached.NoteId));
+        window.UpdateLayout();
+        editor = Find<NoteEditorView>(window)!;
+        var layer = (Canvas)editor.FindName("FloatingCanvas");
+        Check(layer.Children.Count == 1 && ((FrameworkElement)layer.Children[0]).RenderTransform is RotateTransform { Angle: 30 },
+            "The editor restores a placed image on its layer");
+        window.Width = 960;
+        window.UpdateLayout();
+        var tile = (FrameworkElement)layer.Children[0];
+        Check(Canvas.GetLeft(tile) + tile.Width <= layer.ActualWidth && store.ReadAttachments(attached.NoteId)[0].Placement == placement,
+            "Resizing fits the image without changing stored coordinates");
+        window.Width = 1230;
     }
 
     private static void CheckWebPDecoding()
@@ -428,9 +570,20 @@ internal static class Program
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         Check(quick.IsVisible && store.ReadNotes().Count(item => item.Id == note.Id) == 1, "Reopening quick window preserves its note");
         var bottom = ((DockPanel)quick.Content).Children.OfType<StackPanel>().Last();
-        var open = bottom.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().Last();
+        var open = bottom.Children.OfType<WrapPanel>().Single().Children.OfType<Button>()
+            .Single(button => Equals(button.Content, "Открыть в блокноте"));
         open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(main.IsVisible && vm.Editor?.Id == note.Id, "Open the saved quick note in the main editor");
+        main.Hide();
+        SendMessage(handle, 0x0312, 0x4D4E, 0);
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        box.Text = "Сохранить без открытия блокнота";
+        var finish = quick.InputBindings.OfType<KeyBinding>().Single(binding =>
+            binding.Key == Key.Enter && binding.Modifiers == ModifierKeys.Control);
+        finish.Command.Execute(null);
+        Check(!main.IsVisible && !quick.IsVisible &&
+              store.ReadNotes().Count(item => item.PlainText == "Сохранить без открытия блокнота") == 1,
+            "Ctrl+Enter saves once and does not show the main window");
     }
 
     [DllImport("user32.dll", EntryPoint = "RegisterHotKey")]

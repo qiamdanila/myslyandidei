@@ -9,6 +9,16 @@ namespace myslyandidei.Views;
 
 public partial class NoteEditorView
 {
+    private (FlowDocument Document, TextPointer Start, TextPointer End)? _menuSelection;
+    private (FlowDocument Document, TextPointer Start, TextPointer End) CurrentSelection() =>
+        (Body.Document, Body.Selection.Start, Body.Selection.End);
+
+    private void RestoreSelection((FlowDocument Document, TextPointer Start, TextPointer End) selection)
+    {
+        Body.Focus();
+        if (Body.Document == selection.Document) Body.Selection.Select(selection.Start, selection.End);
+    }
+
     private void ApplyDefaults(NoteEditor editor)
     {
         Body.Document.FontFamily = editor.Details.Font is { } family ? new FontFamily(family) : (FontFamily)FindResource("DefaultNoteFont");
@@ -19,13 +29,14 @@ public partial class NoteEditorView
     {
         if (Window.GetWindow(this) is not { } window || DataContext is not NoteEditor editor)
             return;
+        var savedSelection = CurrentSelection();
         var font = Body.Selection.GetPropertyValue(TextElement.FontFamilyProperty) as FontFamily;
         var size = Body.Selection.GetPropertyValue(TextElement.FontSizeProperty);
         var chosen = FormattingDialogs.PickFont(window, (font ?? Body.Document.FontFamily).Source,
             size is double selectedSize ? selectedSize : Body.Document.FontSize, Body.Document.FontFamily.Source, Body.Document.FontSize);
+        RestoreSelection(savedSelection);
         if (chosen is not { } value)
             return;
-        Body.Focus();
         if (value.Default)
         {
             editor.SetDetails(editor.Details with { Font = value.Family, FontSize = value.Size });
@@ -44,6 +55,11 @@ public partial class NoteEditorView
     {
         if (sender is Button { ContextMenu: { } menu } button)
         {
+            _menuSelection = CurrentSelection();
+            var inTable = NoteTables.Ancestor<TableCell>(Body.Selection.Start.Parent) is not null;
+            foreach (var item in menu.Items.OfType<MenuItem>().SelectMany(group => group.Items.OfType<MenuItem>()))
+                if (item.Tag is string tag && tag.StartsWith("table:", StringComparison.Ordinal) && tag != "table:insert")
+                    item.IsEnabled = inTable;
             menu.PlacementTarget = button;
             menu.Placement = PlacementMode.Bottom;
             menu.IsOpen = true;
@@ -54,6 +70,14 @@ public partial class NoteEditorView
     {
         if (sender is not MenuItem { Tag: string action })
             return;
+        var savedSelection = _menuSelection ?? CurrentSelection();
+        _menuSelection = null;
+        if (action.StartsWith("table:", StringComparison.Ordinal))
+        {
+            RestoreSelection(savedSelection);
+            EditTable(action);
+            return;
+        }
         if (action == "template" && DataContext is NoteEditor draft && Window.GetWindow(this) is MainWindow main &&
             main.PersonalStore is { } store)
         {
@@ -74,13 +98,17 @@ public partial class NoteEditorView
         {
             if (Window.GetWindow(this) is not { } window)
                 return;
-            color = FormattingDialogs.PickColor(window, action == "foreground" ? "Цвет текста" : "Цвет выделения",
-                action == "foreground" ? "#EAE3ED" : "#72527B");
+            var brush = (SolidColorBrush)FindResource(action == "foreground" ? "TextBrush" : "AccentBrush");
+            var initial = $"#{brush.Color.R:X2}{brush.Color.G:X2}{brush.Color.B:X2}";
+            color = FormattingDialogs.PickColor(window, action == "foreground" ? "Цвет текста" : "Цвет выделения", initial);
             if (color is null)
+            {
+                RestoreSelection(savedSelection);
                 return;
+            }
         }
 
-        Body.Focus();
+        RestoreSelection(savedSelection);
         if (action == "undo") { Body.Undo(); return; }
         if (action == "redo") { Body.Redo(); return; }
 

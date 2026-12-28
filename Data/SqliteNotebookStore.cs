@@ -28,16 +28,16 @@ public sealed partial class SqliteNotebookStore : INotebookStore
         using var version = connection.CreateCommand();
         version.CommandText = "PRAGMA user_version";
         long schema = (long)version.ExecuteScalar()!;
-        if (schema > 2)
+        if (schema > 3)
             throw new InvalidDataException("Блокнот создан более новой версией приложения.");
-        if (schema == 2)
+        if (schema == 3)
             return;
         if (existing)
         {
             var backupFolder = Path.Combine(Path.GetDirectoryName(_path)!, "Backups");
             Directory.CreateDirectory(backupFolder);
             var backup = Path.Combine(backupFolder,
-                $"before-v2-{Path.GetFileNameWithoutExtension(_path)}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.sqlite");
+                $"before-v{schema}-to-v3-{Path.GetFileNameWithoutExtension(_path)}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.sqlite");
             Backup(backup);
             if (string.Equals(Path.GetFileName(_path), "notebook.sqlite", StringComparison.OrdinalIgnoreCase))
             {
@@ -69,7 +69,9 @@ public sealed partial class SqliteNotebookStore : INotebookStore
             """;
             command.ExecuteNonQuery();
         }
-        command.CommandText = """
+        if (schema < 2)
+        {
+            command.CommandText = """
             ALTER TABLE notes ADD COLUMN details TEXT NOT NULL DEFAULT '{}';
             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL);
@@ -79,8 +81,10 @@ public sealed partial class SqliteNotebookStore : INotebookStore
                 width REAL NOT NULL, content BLOB NOT NULL
             );
             CREATE INDEX attachments_note ON attachments(note_id);
-            PRAGMA user_version = 2;
             """;
+            command.ExecuteNonQuery();
+        }
+        command.CommandText = "ALTER TABLE attachments ADD COLUMN placement TEXT; PRAGMA user_version = 3;";
         command.ExecuteNonQuery();
         transaction.Commit();
     }

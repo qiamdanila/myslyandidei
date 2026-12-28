@@ -14,6 +14,9 @@
         <Style x:Key="BodyParagraph" TargetType="Paragraph">
             <Setter Property="Margin" Value="0,0,0,3"/>
         </Style>
+        <Style x:Key="BodyTableCell" TargetType="TableCell">
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+        </Style>
     </UserControl.Resources>
     <Grid Margin="22,16,22,14">
         <Grid.RowDefinitions>
@@ -69,11 +72,11 @@
         <Border Grid.Row="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,11">
             <WrapPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,2,11,2">
-                    <Button Content="Ж" FontWeight="Bold" Style="{StaticResource FormatButton}" ToolTip="Полужирный · Ctrl+B"
+                    <Button x:Name="BoldButton" Content="Ж" FontWeight="Bold" Style="{StaticResource FormatButton}" ToolTip="Полужирный · Ctrl+B"
                             AutomationProperties.Name="Полужирный" Command="EditingCommands.ToggleBold" CommandTarget="{Binding ElementName=Body}"/>
-                    <Button Content="К" FontStyle="Italic" Style="{StaticResource FormatButton}" ToolTip="Курсив · Ctrl+I"
+                    <Button x:Name="ItalicButton" Content="К" FontStyle="Italic" Style="{StaticResource FormatButton}" ToolTip="Курсив · Ctrl+I"
                             AutomationProperties.Name="Курсив" Command="EditingCommands.ToggleItalic" CommandTarget="{Binding ElementName=Body}"/>
-                    <Button Style="{StaticResource FormatButton}" ToolTip="Подчёркнутый · Ctrl+U" AutomationProperties.Name="Подчёркнутый"
+                    <Button x:Name="UnderlineButton" Style="{StaticResource FormatButton}" ToolTip="Подчёркнутый · Ctrl+U" AutomationProperties.Name="Подчёркнутый"
                             Command="EditingCommands.ToggleUnderline" CommandTarget="{Binding ElementName=Body}">
                         <TextBlock Text="Ч" TextDecorations="Underline"/>
                     </Button>
@@ -121,6 +124,14 @@
                                     <MenuItem Header="Двойной" Tag="double" Click="Format" Style="{StaticResource MenuItemBase}"/>
                                 </MenuItem>
                                 <MenuItem Header="Очистить форматирование" Tag="clear" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Таблица">
+                                    <MenuItem Header="Вставить таблицу…" Tag="table:insert" Click="Format"/>
+                                    <MenuItem Header="Добавить строку ниже" Tag="table:row-add" Click="Format"/>
+                                    <MenuItem Header="Добавить столбец справа" Tag="table:column-add" Click="Format"/>
+                                    <MenuItem Header="Удалить строку" Tag="table:row-remove" Click="Format"/>
+                                    <MenuItem Header="Удалить столбец" Tag="table:column-remove" Click="Format"/>
+                                    <MenuItem Header="Удалить таблицу" Tag="table:remove" Click="Format"/>
+                                </MenuItem>
                                 <MenuItem x:Name="SaveTemplateMenuItem" Header="Сохранить заметку как шаблон…" Tag="template" Click="Format" Style="{StaticResource MenuItemBase}"/>
                                 <Separator/>
                                 <MenuItem Header="Акцент заметки" Style="{StaticResource MenuItemBase}">
@@ -156,11 +167,13 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <RichTextBox x:Name="Body" Background="Transparent" BorderThickness="0" Padding="0"
+                             IsInactiveSelectionHighlightEnabled="True"
                              IsDocumentEnabled="False" FontSize="15" AcceptsTab="False" VerticalScrollBarVisibility="Auto"
                              Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
                              SelectionBrush="{DynamicResource MutedBrush}" AutomationProperties.Name="Текст заметки"/>
                 <TextBlock x:Name="BodyPlaceholder" Text="Текст заметки" FontSize="15" Style="{StaticResource SubtleText}"
                            Margin="5,5,0,0" IsHitTestVisible="False" VerticalAlignment="Top"/>
+                <Canvas x:Name="FloatingCanvas" ClipToBounds="True" Margin="0,0,12,0"/>
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto">
                     <StackPanel x:Name="AttachmentStrip" Orientation="Horizontal"/>
                 </ScrollViewer>

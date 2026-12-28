@@ -40,8 +40,7 @@ public partial class MainWindow
             return;
         }
         if (_tray is not null) return;
-        var uri = new Uri("pack://application:,,,/myslyandidei;component/Assets/myslyandidei.ico");
-        using var ico = Application.GetResourceStream(uri)!.Stream;
+        using var ico = Application.GetResourceStream(BrandVisual.IconUri)!.Stream;
         using var source = new System.Drawing.Icon(ico, 32, 32);
         _trayIcon ??= (System.Drawing.Icon)source.Clone();
         var menu = new Forms.ContextMenuStrip();
@@ -139,8 +138,8 @@ public partial class MainWindow
         panel.Children.Add(keys);
         CheckBox AddCheck(string name, bool enabled)
         {
-            var box = new CheckBox { Content = name, IsChecked = enabled,
-                Foreground = (System.Windows.Media.Brush)FindResource("TextBrush"), Margin = new Thickness(0, 7, 0, 0) };
+            var box = new CheckBox { Content = name, IsChecked = enabled, Margin = new Thickness(0, 7, 0, 0) };
+            box.SetResourceReference(Control.ForegroundProperty, "TextBrush");
             panel.Children.Add(box);
             return box;
         }
@@ -148,7 +147,8 @@ public partial class MainWindow
         var alt = AddCheck("Alt", _quickOptions.Alt);
         var shift = AddCheck("Shift", _quickOptions.Shift);
         var background = AddCheck("Продолжать работу в системном трее после закрытия окна", _quickOptions.Background);
-        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)FindResource("ErrorBrush") };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        error.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
         panel.Children.Add(error);
         var save = FormattingDialogs.AddActions(panel, dialog, "Сохранить");
         save.Click += (_, _) =>

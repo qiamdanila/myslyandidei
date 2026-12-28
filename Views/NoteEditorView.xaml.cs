@@ -17,7 +17,26 @@ public partial class NoteEditorView : UserControl
         InitializeComponent();
         DataContextChanged += (_, _) => { LoadDocument(); RefreshAttachments(); };
         Loaded += (_, _) => RefreshAttachments();
+        FloatingCanvas.SizeChanged += (_, _) => PositionFloatingImages();
+        Body.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, args) =>
+        {
+            if (args.VerticalChange != 0)
+                foreach (var (tile, placement) in _floating.Values) PlaceTile(tile, placement);
+            if (_floating.Count != 0 && args.ExtentHeightChange != 0) PositionFloatingImages();
+        }));
         Body.TextChanged += (_, _) => CaptureDocument();
+        Body.SelectionChanged += (_, _) =>
+        {
+            void ShowFormat(Button button, bool active)
+            {
+                if (active) button.SetResourceReference(BackgroundProperty, "AccentBrush");
+                else button.ClearValue(BackgroundProperty);
+            }
+            ShowFormat(BoldButton, Equals(Body.Selection.GetPropertyValue(TextElement.FontWeightProperty), FontWeights.Bold));
+            ShowFormat(ItalicButton, Equals(Body.Selection.GetPropertyValue(TextElement.FontStyleProperty), FontStyles.Italic));
+            ShowFormat(UnderlineButton, Body.Selection.GetPropertyValue(Inline.TextDecorationsProperty) is TextDecorationCollection marks &&
+                marks.Any(mark => mark.Location == TextDecorationLocation.Underline));
+        };
         DataObject.AddPastingHandler(Body, (_, args) =>
         {
             if (PasteAttachment(args))
@@ -47,8 +66,13 @@ public partial class NoteEditorView : UserControl
             Body.Document = new FlowDocument
             {
                 PagePadding = new Thickness(5),
-                Resources = { [typeof(Paragraph)] = FindResource("BodyParagraph") }
+                Resources =
+                {
+                    [typeof(Paragraph)] = FindResource("BodyParagraph"),
+                    [typeof(TableCell)] = FindResource("BodyTableCell")
+                }
             };
+            Body.Document.SetResourceReference(TextElement.ForegroundProperty, "TextBrush");
             if (DataContext is not NoteEditor editor)
                 return;
             ApplyDefaults(editor);

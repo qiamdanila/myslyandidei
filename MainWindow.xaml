@@ -81,10 +81,9 @@
                 </Grid.RowDefinitions>
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="4,0,0,25">
-                        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource AccentBrush}">
-                            <TextBlock Text="&#xE70B;" Style="{StaticResource Glyph}" Foreground="{DynamicResource TextBrush}"
-                                       HorizontalAlignment="Center"/>
-                        </Border>
+                        <Image Width="34" Height="34" Stretch="Uniform"
+                               Source="{x:Static views:BrandVisual.Mark}"
+                               AutomationProperties.Name="Фирменная иконка"/>
                         <TextBlock Text="мысли and идеи" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                     <Button Height="42" Style="{StaticResource PrimaryButton}" Command="{Binding CreateNote}" ToolTip="Ctrl+N">
@@ -166,7 +165,7 @@
                 </ScrollViewer>
                 <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
                     <StackPanel>
-                    <Button Content="Быстрая заметка" Click="OpenQuick" HorizontalContentAlignment="Left"
+                    <Button Style="{StaticResource NavigationButton}" Click="OpenQuick"
                             ToolTip="По умолчанию Ctrl+Alt+N. Настройки доступны в контекстном меню.">
                         <Button.ContextMenu>
                             <ContextMenu>
@@ -174,13 +173,27 @@
                                 <MenuItem Header="Завершить приложение" Click="QuitPersonal"/>
                             </ContextMenu>
                         </Button.ContextMenu>
-                    </Button>
-                    <Button Content="Шаблоны" Click="OpenTemplates" HorizontalContentAlignment="Left"/>
-                    <Button Content="Оформление" Click="OpenAppearance" HorizontalContentAlignment="Left"/>
-                    <Button Command="{Binding Backup}" HorizontalContentAlignment="Stretch">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE74E;" Style="{StaticResource Glyph}" Width="25"/>
-                            <TextBlock Text="Резервная копия" FontSize="13"/>
+                            <TextBlock Text="&#xE70F;" Style="{StaticResource Glyph}" Width="26"/>
+                            <TextBlock Text="Быстрая заметка"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource NavigationButton}" Click="OpenTemplates">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE8A5;" Style="{StaticResource Glyph}" Width="26"/>
+                            <TextBlock Text="Шаблоны"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource NavigationButton}" Click="OpenAppearance">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE713;" Style="{StaticResource Glyph}" Width="26"/>
+                            <TextBlock Text="Оформление"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource NavigationButton}" Command="{Binding Backup}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE74E;" Style="{StaticResource Glyph}" Width="26"/>
+                            <TextBlock Text="Резервная копия"/>
                         </StackPanel>
                     </Button>
                     </StackPanel>
@@ -269,7 +282,7 @@
             </Grid.RowDefinitions>
             <Border CornerRadius="16" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
                 <Border.Effect>
-                    <DropShadowEffect Color="#211426" BlurRadius="17" ShadowDepth="2" Opacity="0.45"/>
+                    <DropShadowEffect Color="{DynamicResource PanelShadowColor}" BlurRadius="17" ShadowDepth="2" Opacity="0.45"/>
                 </Border.Effect>
             </Border>
             <ContentControl Content="{Binding Editor}" Focusable="False"

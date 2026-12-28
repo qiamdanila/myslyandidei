@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Collections;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -16,23 +17,58 @@ internal static class FormattingDialogs
         var picker = new ComboBox
         {
             Style = (Style)Application.Current.FindResource("EditorCombo"),
-            ItemsSource = FontsByName, SelectedItem = current,
+            ItemsSource = new ListCollectionView((IList)FontsByName), SelectedItem = current,
+            IsEditable = true, IsTextSearchEnabled = false, StaysOpenOnEdit = true,
             MaxDropDownHeight = 370, Margin = new Thickness(0, 3, 0, 9)
         };
         var label = new FrameworkElementFactory(typeof(TextBlock));
         label.SetBinding(TextBlock.TextProperty, new Binding());
         label.SetBinding(TextBlock.FontFamilyProperty, new Binding());
         picker.ItemTemplate = new DataTemplate { VisualTree = label };
+        picker.Loaded += (_, _) =>
+        {
+            if (picker.Template.FindName("PART_EditableTextBox", picker) is not TextBox input) return;
+            var view = (ListCollectionView)picker.ItemsSource;
+            var filtering = false;
+            input.TextChanged += (_, _) =>
+            {
+                if (filtering || !input.IsKeyboardFocused || Array.IndexOf(FontsByName, input.Text) >= 0) return;
+                var query = input.Text;
+                var caret = input.CaretIndex;
+                filtering = true;
+                view.Filter = item => item is string name && name.Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase);
+                picker.IsDropDownOpen = query.Length > 0;
+                input.Text = query;
+                input.CaretIndex = Math.Min(caret, query.Length);
+                filtering = false;
+            };
+            picker.DropDownClosed += (_, _) => picker.Dispatcher.BeginInvoke(() =>
+            {
+                if (picker.IsDropDownOpen) return;
+                var text = input.Text;
+                filtering = true;
+                view.Filter = null;
+                input.Text = text;
+                filtering = false;
+            });
+        };
         return picker;
     }
 
-    internal static Window Dialog(Window owner, string title, Panel content, double width = 430) => new()
+    internal static Window Dialog(Window owner, string title, Panel content, double width = 430)
     {
-        Owner = owner, Title = title, ShowInTaskbar = false, Width = width,
-        SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
-        WindowStartupLocation = WindowStartupLocation.CenterOwner, FontFamily = owner.FontFamily,
-        FontSize = 14, Background = (Brush)owner.FindResource("SidebarBrush"), Content = content
-    };
+        var window = new Window
+        {
+            Owner = owner, Title = title, ShowInTaskbar = false, Width = width, Icon = owner.Icon,
+            SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, FontSize = 14, Content = content
+        };
+        window.SetResourceReference(Window.FontFamilyProperty, "InterfaceFont");
+        window.SetResourceReference(Window.BackgroundProperty, "SidebarBrush");
+        window.SetResourceReference(Window.ForegroundProperty, "TextBrush");
+        ThemedChrome.Attach(window);
+        return window;
+    }
 
     internal static Button AddActions(Panel panel, Window dialog, string submit = "Применить")
     {
@@ -58,8 +94,8 @@ internal static class FormattingDialogs
         content.Children.Add(fontSize);
         var preview = new TextBlock { Text = "Мысли, идеи и заметки", TextWrapping = TextWrapping.Wrap, MinHeight = 42 };
         content.Children.Add(preview);
-        var noteDefault = new CheckBox { Content = "Использовать по умолчанию для этой заметки",
-            Foreground = (Brush)owner.FindResource("TextBrush"), Margin = new Thickness(0, 8, 0, 0) };
+        var noteDefault = new CheckBox { Content = "Использовать по умолчанию для этой заметки", Margin = new Thickness(0, 8, 0, 0) };
+        noteDefault.SetResourceReference(Control.ForegroundProperty, "TextBrush");
         content.Children.Add(noteDefault);
         var apply = AddActions(content, dialog);
         double selectedSize = size;
@@ -68,18 +104,23 @@ internal static class FormattingDialogs
             var valid = double.TryParse(fontSize.Text, out var points) && points is >= 6 and <= 72;
             if (valid)
                 selectedSize = points / .75;
-            apply.IsEnabled = valid;
-            preview.FontFamily = new FontFamily(fonts.SelectedItem as string ?? defaultFont);
+            var match = SelectedFont(fonts);
+            apply.IsEnabled = valid && match is not null;
+            preview.FontFamily = new FontFamily(match ?? defaultFont);
             preview.FontSize = valid ? Math.Min(selectedSize, 54) : defaultSize;
         }
         fonts.SelectionChanged += (_, _) => Preview();
+        fonts.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => Preview()));
         fontSize.TextChanged += (_, _) => Preview();
         apply.Click += (_, _) => dialog.DialogResult = true;
         Preview();
         return dialog.ShowDialog() == true
-            ? (fonts.SelectedItem as string ?? defaultFont, selectedSize, noteDefault.IsChecked == true)
+            ? (SelectedFont(fonts) ?? defaultFont, selectedSize, noteDefault.IsChecked == true)
             : null;
     }
+
+    internal static string? SelectedFont(ComboBox picker) => FontsByName.FirstOrDefault(name =>
+        string.Equals(name, picker.Text.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
     internal static SolidColorBrush? PickColor(Window owner, string title, string initial)
     {
