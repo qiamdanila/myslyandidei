@@ -4,9 +4,10 @@
         xmlns:core="clr-namespace:myslyandidei.Core"
         xmlns:vm="clr-namespace:myslyandidei.ViewModels"
         xmlns:views="clr-namespace:myslyandidei.Views"
-        Title="мысли and идеи" Height="790" Width="1230" MinHeight="560" MinWidth="960"
+        Title="мысли and идеи" Icon="pack://application:,,,/myslyandidei;component/Assets/myslyandidei.ico"
+        Height="790" Width="1230" MinHeight="560" MinWidth="960"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource BackgroundBrush}"
-        Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI" FontSize="14"
+        Foreground="{DynamicResource TextBrush}" FontFamily="{DynamicResource InterfaceFont}" FontSize="14"
         Language="ru-RU" UseLayoutRounding="True">
     <Window.InputBindings>
         <KeyBinding Key="N" Modifiers="Control" Command="{Binding CreateNote}"/>
@@ -134,6 +135,19 @@
                                 <TextBlock Text="Избранное"/>
                             </StackPanel>
                         </Button>
+                        <Button Command="{Binding Navigate}" CommandParameter="{x:Static vm:NoteFilter.Calendar}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource NavigationButton}">
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsCalendar}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                    </DataTrigger></Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE787;" Style="{StaticResource Glyph}" Width="26"/>
+                                <TextBlock Text="Календарь"/>
+                            </StackPanel>
+                        </Button>
                         <Grid Margin="11,20,0,1">
                             <TextBlock Text="Папки" FontWeight="SemiBold" Style="{StaticResource SubtleText}" VerticalAlignment="Center"/>
                             <Button Content="&#xE710;" Style="{StaticResource IconButton}" HorizontalAlignment="Right"
@@ -151,17 +165,31 @@
                     </StackPanel>
                 </ScrollViewer>
                 <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                    <StackPanel>
+                    <Button Content="Быстрая заметка" Click="OpenQuick" HorizontalContentAlignment="Left"
+                            ToolTip="По умолчанию Ctrl+Alt+N. Настройки доступны в контекстном меню.">
+                        <Button.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Горячая клавиша и системный трей…" Click="EditQuickSettings"/>
+                                <MenuItem Header="Завершить приложение" Click="QuitPersonal"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <Button Content="Шаблоны" Click="OpenTemplates" HorizontalContentAlignment="Left"/>
+                    <Button Content="Оформление" Click="OpenAppearance" HorizontalContentAlignment="Left"/>
                     <Button Command="{Binding Backup}" HorizontalContentAlignment="Stretch">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE74E;" Style="{StaticResource Glyph}" Width="25"/>
                             <TextBlock Text="Резервная копия" FontSize="13"/>
                         </StackPanel>
                     </Button>
+                    </StackPanel>
                 </Border>
             </Grid>
         </Border>
         <Grid Grid.Column="1" Margin="19,24,16,16">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -196,13 +224,14 @@
                     </TextBlock>
                 </Grid>
             </Border>
-            <TextBlock Grid.Row="2" Text="{Binding EmptyListMessage}" Style="{StaticResource SubtleText}"
+            <views:NotebookCalendar Grid.Row="2" Visibility="{Binding IsCalendar, Converter={StaticResource WhenTrue}}"/>
+            <TextBlock Grid.Row="3" Text="{Binding EmptyListMessage}" Style="{StaticResource SubtleText}"
                        Visibility="{Binding NoResults, Converter={StaticResource WhenTrue}}" Margin="7,14,0,0"/>
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl ItemsSource="{Binding Rows}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:NoteRow}">
-                            <Button Margin="0,0,0,8" Padding="13,11" HorizontalContentAlignment="Stretch"
+                            <Button Margin="0,0,0,8" Padding="{DynamicResource NoteCardPadding}" HorizontalContentAlignment="Stretch"
                                     Command="{Binding DataContext.OpenNote, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title}">
                                 <Button.Style>
@@ -223,6 +252,8 @@
                                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
                                     <TextBlock Text="{Binding Preview}" Style="{StaticResource SubtleText}" TextTrimming="CharacterEllipsis" Margin="0,4,0,8"/>
+                                    <Border Height="2" Width="24" CornerRadius="1" HorizontalAlignment="Left"
+                                            Background="{Binding Note.Details.Accent, TargetNullValue=Transparent}"/>
                                     <TextBlock Text="{Binding DateLabel}" Style="{StaticResource SubtleText}" FontSize="11"/>
                                 </StackPanel>
                             </Button>

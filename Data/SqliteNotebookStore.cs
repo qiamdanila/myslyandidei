@@ -6,7 +6,7 @@ using myslyandidei.Core;
 
 namespace myslyandidei.Data;
 
-public sealed class SqliteNotebookStore : INotebookStore
+public sealed partial class SqliteNotebookStore : INotebookStore
 {
     private readonly string _connectionString;
     private readonly string _path;
@@ -23,19 +23,39 @@ public sealed class SqliteNotebookStore : INotebookStore
             DefaultTimeout = 2
         }.ToString();
 
+        var existing = File.Exists(_path) && new FileInfo(_path).Length > 0;
         using var connection = Open();
         using var version = connection.CreateCommand();
         version.CommandText = "PRAGMA user_version";
         long schema = (long)version.ExecuteScalar()!;
-        if (schema > 1)
+        if (schema > 2)
             throw new InvalidDataException("Блокнот создан более новой версией приложения.");
-        if (schema == 1)
+        if (schema == 2)
             return;
+        if (existing)
+        {
+            var backupFolder = Path.Combine(Path.GetDirectoryName(_path)!, "Backups");
+            Directory.CreateDirectory(backupFolder);
+            var backup = Path.Combine(backupFolder,
+                $"before-v2-{Path.GetFileNameWithoutExtension(_path)}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.sqlite");
+            Backup(backup);
+            if (string.Equals(Path.GetFileName(_path), "notebook.sqlite", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var draftName in new[] { "recovery.json", "quick-recovery.json" })
+                {
+                    var draftPath = Path.Combine(Path.GetDirectoryName(_path)!, draftName);
+                    if (File.Exists(draftPath))
+                        File.Copy(draftPath, Path.ChangeExtension(backup, draftName));
+                }
+            }
+        }
 
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
+        if (schema == 0)
+        {
+            command.CommandText = """
             CREATE TABLE IF NOT EXISTS note_groups (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, kind INTEGER NOT NULL CHECK(kind IN (0, 1))
             );
@@ -46,7 +66,20 @@ public sealed class SqliteNotebookStore : INotebookStore
                 favorite INTEGER NOT NULL, pinned INTEGER NOT NULL,
                 created TEXT NOT NULL, updated TEXT NOT NULL, checklist TEXT NOT NULL
             );
-            PRAGMA user_version = 1;
+            """;
+            command.ExecuteNonQuery();
+        }
+        command.CommandText = """
+            ALTER TABLE notes ADD COLUMN details TEXT NOT NULL DEFAULT '{}';
+            CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL);
+            CREATE TABLE attachments (
+                id TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, kind INTEGER NOT NULL CHECK(kind IN (0, 1)),
+                width REAL NOT NULL, content BLOB NOT NULL
+            );
+            CREATE INDEX attachments_note ON attachments(note_id);
+            PRAGMA user_version = 2;
             """;
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -57,7 +90,7 @@ public sealed class SqliteNotebookStore : INotebookStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, title, rich_text, plain_text, folder_id, category_id, favorite, pinned, created, updated, checklist
+            SELECT id, title, rich_text, plain_text, folder_id, category_id, favorite, pinned, created, updated, checklist, details
             FROM notes
             """;
         using var reader = command.ExecuteReader();
@@ -69,7 +102,10 @@ public sealed class SqliteNotebookStore : INotebookStore
                 reader.GetBoolean(6), reader.GetBoolean(7),
                 DateTimeOffset.ParseExact(reader.GetString(8), "O", CultureInfo.InvariantCulture),
                 DateTimeOffset.ParseExact(reader.GetString(9), "O", CultureInfo.InvariantCulture),
-                JsonSerializer.Deserialize<ChecklistItem[]>(reader.GetString(10)) ?? []));
+                JsonSerializer.Deserialize<ChecklistItem[]>(reader.GetString(10)) ?? [])
+            {
+                Details = JsonSerializer.Deserialize<NoteDetails>(reader.GetString(11)) ?? new()
+            });
         }
         return notes;
     }
@@ -87,18 +123,25 @@ public sealed class SqliteNotebookStore : INotebookStore
     }
 
     public void Save(Note note) => Execute("""
-        INSERT INTO notes VALUES ($id, $title, $rich, $plain, $folder, $category, $favorite, $pinned,
-                                  $created, $updated, $checklist)
+        INSERT INTO notes (id, title, rich_text, plain_text, folder_id, category_id, favorite, pinned, created, updated, checklist, details)
+        VALUES ($id, $title, $rich, $plain, $folder, $category, $favorite, $pinned, $created, $updated, $checklist, $details)
         ON CONFLICT(id) DO UPDATE SET title = excluded.title, rich_text = excluded.rich_text,
             plain_text = excluded.plain_text, folder_id = excluded.folder_id, category_id = excluded.category_id,
-            favorite = excluded.favorite, pinned = excluded.pinned, updated = excluded.updated, checklist = excluded.checklist
+            favorite = excluded.favorite, pinned = excluded.pinned, updated = excluded.updated,
+            checklist = excluded.checklist, details = excluded.details
         """, ("$id", note.Id), ("$title", note.Title), ("$rich", note.RichText), ("$plain", note.PlainText),
         ("$folder", note.FolderId), ("$category", note.CategoryId), ("$favorite", note.IsFavorite),
         ("$pinned", note.IsPinned), ("$created", note.Created.ToString("O", CultureInfo.InvariantCulture)),
         ("$updated", note.Updated.ToString("O", CultureInfo.InvariantCulture)),
-        ("$checklist", JsonSerializer.Serialize(note.Checklist)));
+        ("$checklist", JsonSerializer.Serialize(note.Checklist)), ("$details", JsonSerializer.Serialize(note.Details)));
 
-    public void Delete(Guid id) => Execute("DELETE FROM notes WHERE id = $id", ("$id", id));
+    public void Delete(Guid id)
+    {
+        var attachments = ReadAttachments(id);
+        Execute("DELETE FROM notes WHERE id = $id", ("$id", id));
+        foreach (var attachment in attachments)
+            RemoveAttachmentCopy(attachment);
+    }
 
     public void Save(NoteGroup group) => Execute("""
         INSERT INTO note_groups (id, name, kind) VALUES ($id, $name, $kind)

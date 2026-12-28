@@ -9,7 +9,14 @@ public interface INotebookDialogs
     string? ChooseBackup();
 }
 
-public enum NoteFilter { All, Recent, Favorite, Group }
+public enum NoteFilter { All, Recent, Favorite, Group, Calendar }
+
+public sealed record CalendarDay(DateOnly Date, bool InMonth, bool IsSelected, int Count)
+{
+    public string Label => Date.Day.ToString();
+    public string Tooltip => $"{Date:dd.MM.yyyy} · заметок: {Count}";
+    public bool HasNotes => Count > 0;
+}
 
 public sealed record NoteRow(Note Note, bool IsCurrent)
 {
@@ -42,6 +49,8 @@ public sealed class NotebookViewModel : Observable
     private NoteFilter _filter;
     private NoteGroup? _group;
     private IReadOnlyList<NoteRow> _rows = [];
+    private DateOnly _calendarDate = DateOnly.FromDateTime(DateTime.Today);
+    private bool _calendarByUpdated;
 
     public NotebookViewModel(INotebookStore store, INoteDraft draft, INotebookDialogs dialogs)
     {
@@ -55,7 +64,7 @@ public sealed class NotebookViewModel : Observable
         OpenNote = new(row =>
         {
             if (row is NoteRow item && Editor?.Id != item.Note.Id && Flush() &&
-                _notes.TryGetValue(item.Note.Id, out var note))
+                BeforeOpenNote?.Invoke(item.Note.Id) != false && _notes.TryGetValue(item.Note.Id, out var note))
                 Open(note);
         });
         DeleteNote = new(_ => Delete(), _ => Editor is not null);
@@ -67,6 +76,13 @@ public sealed class NotebookViewModel : Observable
             NotifyNavigation();
         });
         AddGroup = new(kind => EditGroup((GroupKind)kind!, null));
+        SelectCalendarDay = new(day =>
+        {
+            if (day is CalendarDay chosen) SelectDate(chosen.Date);
+        });
+        MoveMonth = new(offset => SelectDate(_calendarDate.AddMonths(Convert.ToInt32(offset))));
+        MoveYear = new(offset => SelectDate(_calendarDate.AddYears(Convert.ToInt32(offset))));
+        GoToday = new(_ => SelectDate(DateOnly.FromDateTime(DateTime.Today)));
         RenameGroup = new(group =>
         {
             if (group is NoteGroup current)
@@ -86,6 +102,7 @@ public sealed class NotebookViewModel : Observable
     }
 
     public event Action? DraftChanged;
+    internal Func<Guid, bool>? BeforeOpenNote { get; set; }
     public ActionCommand CreateNote { get; }
     public ActionCommand OpenNote { get; }
     public ActionCommand DeleteNote { get; }
@@ -95,6 +112,20 @@ public sealed class NotebookViewModel : Observable
     public ActionCommand RenameGroup { get; }
     public ActionCommand DeleteGroup { get; }
     public ActionCommand Backup { get; }
+    public ActionCommand SelectCalendarDay { get; }
+    public ActionCommand MoveMonth { get; }
+    public ActionCommand MoveYear { get; }
+    public ActionCommand GoToday { get; }
+    public bool IsCalendar => _filter == NoteFilter.Calendar;
+    public string CalendarMonth => _calendarDate.ToString("MMMM yyyy",
+        System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+    public string CalendarDayLabel => _calendarDate.ToString("dd.MM.yyyy");
+    public IReadOnlyList<CalendarDay> CalendarDays { get; private set; } = [];
+    public bool CalendarByUpdated
+    {
+        get => _calendarByUpdated;
+        set { if (Set(ref _calendarByUpdated, value)) RefreshRows(); }
+    }
     public NoteEditor? Editor => _editor;
     public IReadOnlyList<NoteGroup> Folders => _groups.Where(group => group.Kind == GroupKind.Folder).ToArray();
     public IReadOnlyList<NoteGroup> Categories => _groups.Where(group => group.Kind == GroupKind.Category).ToArray();
@@ -107,6 +138,7 @@ public sealed class NotebookViewModel : Observable
     {
         NoteFilter.Recent => "Недавние",
         NoteFilter.Favorite => "Избранное",
+        NoteFilter.Calendar => "Календарь",
         NoteFilter.Group => _group?.Name ?? "Все заметки",
         _ => "Все заметки"
     };
@@ -155,7 +187,7 @@ public sealed class NotebookViewModel : Observable
         DraftChanged?.Invoke();
     }
 
-    private void Create()
+    public void Create(NoteTemplate? template = null, DateOnly? calendarDate = null)
     {
         if (!Flush())
             return;
@@ -163,6 +195,9 @@ public sealed class NotebookViewModel : Observable
         {
             var note = Note.Create(_group?.Kind == GroupKind.Folder ? _group.Id : null,
                 _group?.Kind == GroupKind.Category ? _group.Id : null);
+            note = note with { Details = note.Details with { CalendarDate = calendarDate ?? (IsCalendar ? _calendarDate : null) } };
+            if (template is not null)
+                note = template.Populate(note);
             if (_filter == NoteFilter.Favorite)
                 note = note with { IsFavorite = true };
             _store.Save(note);
@@ -170,6 +205,22 @@ public sealed class NotebookViewModel : Observable
             Search = "";
             Open(note);
         });
+    }
+
+    public bool ReceiveQuickNote(Note note, bool open)
+    {
+        _notes[note.Id] = note;
+        if (open)
+        {
+            if (!Flush()) return false;
+            _filter = NoteFilter.All;
+            _group = null;
+            Search = "";
+            NotifyNavigation();
+            Open(note);
+        }
+        else RefreshRows();
+        return true;
     }
 
     private void Delete()
@@ -190,11 +241,11 @@ public sealed class NotebookViewModel : Observable
     private void Open(Note? note)
     {
         _editor = note is null ? null : new(note, _groups, ApplyEdit);
+        ShowStatus(note is null ? "" : "Сохранено");
         Notify(nameof(Editor));
         DeleteNote.Refresh();
         Save.Refresh();
         RefreshRows();
-        ShowStatus(note is null ? "" : "Сохранено");
     }
 
     private void EditGroup(GroupKind kind, NoteGroup? current)
@@ -267,6 +318,7 @@ public sealed class NotebookViewModel : Observable
         Notify(nameof(ActiveFilter));
         Notify(nameof(ActiveGroup));
         Notify(nameof(ViewTitle));
+        Notify(nameof(IsCalendar));
         RefreshRows();
     }
 
@@ -277,6 +329,7 @@ public sealed class NotebookViewModel : Observable
         {
             NoteFilter.Recent => notes.Where(note => note.Updated >= DateTimeOffset.UtcNow.AddDays(-7)),
             NoteFilter.Favorite => notes.Where(note => note.IsFavorite),
+            NoteFilter.Calendar => notes.Where(note => NoteDate(note) == _calendarDate),
             NoteFilter.Group => notes.Where(note => _group is not null &&
                 (_group.Kind == GroupKind.Folder ? note.FolderId == _group.Id : note.CategoryId == _group.Id)),
             _ => notes
@@ -290,6 +343,33 @@ public sealed class NotebookViewModel : Observable
         Notify(nameof(NoResults));
         Notify(nameof(CountLabel));
         Notify(nameof(EmptyListMessage));
+        if (IsCalendar)
+            RefreshCalendar();
+    }
+
+    private DateOnly NoteDate(Note note) => _calendarByUpdated
+        ? DateOnly.FromDateTime(note.Updated.LocalDateTime)
+        : note.Details.CalendarDate ?? DateOnly.FromDateTime(note.Created.LocalDateTime);
+
+    private void SelectDate(DateOnly date)
+    {
+        _calendarDate = date;
+        Notify(nameof(CalendarMonth));
+        Notify(nameof(CalendarDayLabel));
+        RefreshRows();
+    }
+
+    private void RefreshCalendar()
+    {
+        var first = new DateOnly(_calendarDate.Year, _calendarDate.Month, 1);
+        var start = first.AddDays(-(((int)first.DayOfWeek + 6) % 7));
+        var counts = _notes.Values.GroupBy(NoteDate).ToDictionary(group => group.Key, group => group.Count());
+        CalendarDays = Enumerable.Range(0, 42).Select(index =>
+        {
+            var date = start.AddDays(index);
+            return new CalendarDay(date, date.Month == first.Month, date == _calendarDate, counts.GetValueOrDefault(date));
+        }).ToArray();
+        Notify(nameof(CalendarDays));
     }
 
     private bool Run(Action action)

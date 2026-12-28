@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -11,6 +13,7 @@ using myslyandidei.Core;
 using myslyandidei.Data;
 using myslyandidei.ViewModels;
 using myslyandidei.Views;
+using Microsoft.Data.Sqlite;
 
 internal static class Program
 {
@@ -18,10 +21,114 @@ internal static class Program
     private static void Main(string[] args)
     {
         Run(nameof(StorageRoundTrip), StorageRoundTrip);
+        Run(nameof(MigrationPreservesOldNotes), MigrationPreservesOldNotes);
+        Run(nameof(AppearanceAndTemplates), AppearanceAndTemplates);
+        Run(nameof(AttachmentsSurviveBackup), AttachmentsSurviveBackup);
+        Run(nameof(CalendarFiltersDates), CalendarFiltersDates);
         Run(nameof(DraftRecovery), DraftRecovery);
         Run(nameof(NotebookCommands), NotebookCommands);
         Run(nameof(FailedSaveRetainsEdits), FailedSaveRetainsEdits);
         Run(nameof(WindowAndEditor), folder => WindowAndEditor(folder, args.FirstOrDefault()));
+    }
+
+    private static void CalendarFiltersDates(string folder)
+    {
+        var store = new SqliteNotebookStore(Path.Combine(folder, "calendar.sqlite"));
+        var vm = new NotebookViewModel(store, new RecoveryDraft(Path.Combine(folder, "recovery.json")), new TestDialogs());
+        vm.Navigate.Execute(NoteFilter.Calendar);
+        var today = vm.CalendarDays.Single(day => day.IsSelected).Date;
+        vm.MoveMonth.Execute(1);
+        vm.MoveYear.Execute(1);
+        var selected = vm.CalendarDays.Single(day => day.IsSelected);
+        Check(selected.Date == today.AddMonths(1).AddYears(1), "Calendar navigates months and years");
+        vm.Create();
+        var note = store.ReadNotes().Single();
+        Check(note.Details.CalendarDate == selected.Date && DateOnly.FromDateTime(note.Created.LocalDateTime) == today,
+            "Calendar links the selected date and preserves the actual creation time");
+        Check(vm.CalendarDays.Single(day => day.IsSelected).Count == 1 && vm.Rows.Count == 1, "Calendar marks and lists notes");
+        vm.CalendarByUpdated = true;
+        Check(vm.Rows.Count == 0, "Modified date mode uses the actual update date");
+        vm.GoToday.Execute(null);
+        Check(vm.Rows.Single().Note.Id == note.Id, "Today shows the modified note");
+    }
+
+    private static void AttachmentsSurviveBackup(string folder)
+    {
+        var store = new SqliteNotebookStore(Path.Combine(folder, "notebook.sqlite"));
+        var note = Note.Create();
+        store.Save(note);
+        var image = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgAB48ci+AAAAABJRU5ErkJggg==");
+        var picture = store.AddAttachment(note.Id, "пример.png", false, image);
+        var pdf = store.AddAttachment(note.Id, "документ.pdf", true, "%PDF-1.7"u8.ToArray());
+        store.ResizeAttachment(picture, 240);
+        var copy = store.MaterializeAttachment(picture);
+        Check(File.Exists(copy), "Managed attachment copy exists");
+        var backup = Path.Combine(folder, "backup.sqlite");
+        store.Backup(backup);
+        File.Delete(copy);
+        store.DeleteAttachment(pdf);
+        var restored = new SqliteNotebookStore(backup);
+        var items = restored.ReadAttachments(note.Id);
+        Check(items.Count == 2 && items[0].Width == 240 && restored.ReadAttachment(items[0]).SequenceEqual(image),
+            "The backup restores attachment data and size without managed copies");
+        Check(File.Exists(restored.MaterializeAttachment(items[0])), "Restore managed copy from SQLite");
+        restored.Delete(note.Id);
+        Check(restored.ReadAttachments(note.Id).Count == 0, "Deleting a note removes linked attachment rows");
+    }
+
+    private static void AppearanceAndTemplates(string folder)
+    {
+        var path = Path.Combine(folder, "personal.sqlite");
+        var store = new SqliteNotebookStore(path);
+        var theme = AppearanceSettings.Presets[0] with { NoteFont = "Arial", Density = 0 };
+        Check(AppearanceSettings.Presets.All(preset => preset.IsReadable()) &&
+            !((theme with { Text = theme.Background }).IsReadable()), "Theme contrast");
+        store.SaveSetting("appearance", theme);
+        var template = NoteTemplate.FromNote("Мой", Note.Create() with { Title = "План", Checklist = [new("Пункт", true)] });
+        store.SaveTemplate(template);
+        store = new SqliteNotebookStore(path);
+        Check(store.ReadSetting<AppearanceSettings>("appearance") == theme, "Appearance survives restart");
+        var loaded = store.ReadTemplates().Single();
+        Check(loaded.Title == "План" && !loaded.Checklist.Single().IsDone && loaded.Id == template.Id, "Read custom template");
+        var generated = loaded.Populate(Note.Create());
+        generated.Checklist[0] = new("Изменено");
+        Check(loaded.Checklist[0].Text == "Пункт", "Template stays independent from created note");
+        store.SaveTemplate(loaded with { Name = "Изменённый" });
+        Check(store.ReadTemplates().Single().Name == "Изменённый", "Edit template");
+        store.DeleteTemplate(loaded.Id);
+        Check(store.ReadTemplates().Count == 0 && NoteTemplate.BuiltIns.Count == 10, "Delete custom template and retain presets");
+    }
+
+    private static void MigrationPreservesOldNotes(string folder)
+    {
+        var path = Path.Combine(folder, "old.sqlite");
+        var id = Guid.NewGuid();
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE note_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind INTEGER NOT NULL);
+                CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, rich_text TEXT NOT NULL, plain_text TEXT NOT NULL,
+                    folder_id TEXT, category_id TEXT, favorite INTEGER NOT NULL, pinned INTEGER NOT NULL,
+                    created TEXT NOT NULL, updated TEXT NOT NULL, checklist TEXT NOT NULL);
+                INSERT INTO notes VALUES ($id, 'Старая заметка', '{\rtf1 old}', 'old', NULL, NULL, 1, 0,
+                    '2026-01-01T10:00:00.0000000+00:00','2026-01-02T10:00:00.0000000+00:00','[]');
+                PRAGMA user_version=1;
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.ExecuteNonQuery();
+        }
+        var store = new SqliteNotebookStore(path);
+        var note = store.ReadNotes().Single();
+        Check(note.Id == id && note.IsFavorite && note.Details == new NoteDetails() && note.PlainText == "old",
+            "Migration preserves the old row and uses neutral defaults");
+        var backup = Directory.GetFiles(Path.Combine(folder, "Backups")).Single();
+        using var snapshot = new SqliteConnection($"Data Source={backup};Mode=ReadOnly;Pooling=False");
+        snapshot.Open();
+        using var snapshotVersion = snapshot.CreateCommand();
+        snapshotVersion.CommandText = "PRAGMA user_version";
+        Check((long)snapshotVersion.ExecuteScalar()! == 1, "The rollback copy contains schema 1");
     }
 
     private static void Run(string name, Action<string> test)
@@ -151,6 +258,8 @@ internal static class Program
         var vm = new NotebookViewModel(store, new RecoveryDraft(Path.Combine(folder, "recovery.json")), new TestDialogs());
         var window = new MainWindow { Width = 1230, Height = 790, ShowInTaskbar = false };
         window.Attach(vm);
+        store.SaveSetting("quick.options", new QuickOptions(Background: false, Key: "Q", Shift: true));
+        window.AttachPersonal(store, new RecoveryDraft(Path.Combine(folder, "quick-recovery.json")));
         window.Show();
         window.UpdateLayout();
         vm.CreateNote.Execute(null);
@@ -202,7 +311,7 @@ internal static class Program
             firstText = firstText.GetNextContextPosition(LogicalDirection.Forward);
         Check(firstText is not null &&
               Equals(new TextRange(firstText, firstText.GetPositionAtOffset(1)!).GetPropertyValue(TextElement.FontWeightProperty),
-                  FontWeights.Bold), "RTF retains bold");
+                  FontWeights.Bold), $"The document retains bold. {vm.Status}");
         CheckCompactParagraphs(body.Document);
         Check(body.Document.Blocks.OfType<List>().Single().MarkerStyle == TextMarkerStyle.Decimal,
             "RTF retains numbered list formatting");
@@ -237,8 +346,140 @@ internal static class Program
         }
         CheckEditorResize(window, editor, vm.Editor!);
         CheckLegacySpacing(window, vm, id);
+        CheckExtendedFormatting(window, vm, id);
+        CheckAdvancedDocumentValidation();
+        CheckWebPDecoding();
+        CheckImagePaste(window, store, vm);
+        CheckQuickWindow(window, store, vm);
         window.Close();
         application.Shutdown();
+    }
+
+    private static void CheckImagePaste(MainWindow window, SqliteNotebookStore store, NotebookViewModel vm)
+    {
+        var editor = Find<NoteEditorView>(window)!;
+        var body = (RichTextBox)editor.FindName("Body");
+        var bitmap = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 95, 40, 30, 255 }, 4);
+        var packet = new DataObject(DataFormats.Bitmap, bitmap);
+        body.RaiseEvent(new DataObjectPastingEventArgs(packet, false, DataFormats.Bitmap));
+        var attached = store.ReadAttachments(vm.Editor!.Id).Single();
+        Check(!attached.IsPdf && attached.Name.EndsWith(".png", StringComparison.Ordinal), "Image paste creates a PNG attachment");
+    }
+
+    private static void CheckWebPDecoding()
+    {
+        using var sample = new SkiaSharp.SKBitmap(2, 2);
+        sample.Erase(SkiaSharp.SKColors.MediumPurple);
+        using var webp = sample.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 90);
+        var image = NoteEditorView.DecodeAttachment(webp.ToArray(), 2);
+        Check(image.PixelWidth == 2 && image.PixelHeight == 2, "WebP preview decodes locally");
+    }
+
+    private static void CheckAdvancedDocumentValidation()
+    {
+        var document = new FlowDocument(new Paragraph(new Run("Текст с цветом") { Foreground = Brushes.Purple }));
+        var input = new TextRange(document.ContentStart, document.ContentEnd);
+        var stored = NoteDocumentFormat.Save(input);
+        var replacement = new FlowDocument();
+        var output = new TextRange(replacement.ContentStart, replacement.ContentEnd);
+        NoteDocumentFormat.Load(output, stored);
+        Check(output.Text.Contains("Текст с цветом"), "Safe document round trip in a fresh document");
+        var invalid = """
+            wpf:<Section xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+              <Paragraph><InlineUIContainer><Button Content="Unexpected"/></InlineUIContainer></Paragraph>
+            </Section>
+            """;
+        try { NoteDocumentFormat.Load(output, invalid); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("The document accepted an unsupported UI element.");
+    }
+
+    private static void CheckQuickWindow(MainWindow main, SqliteNotebookStore store, NotebookViewModel vm)
+    {
+        var handle = new WindowInteropHelper(main).Handle;
+        const uint modifiers = 0x4007;
+        const int probeId = 0x3535;
+        if (RegisterHotKeyForTest(handle, probeId, modifiers, 'Q'))
+        {
+            UnregisterHotKeyForTest(handle, probeId);
+            throw new InvalidOperationException("The app did not reserve the global hotkey.");
+        }
+        main.Hide();
+        SendMessage(handle, 0x0312, 0x4D4E, 0);
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        var quick = Application.Current.Windows.OfType<QuickNoteWindow>().Single();
+        Check(quick.IsVisible && quick.Topmost, "The hotkey message opens the quick window with the main window hidden");
+        var box = ((DockPanel)quick.Content).Children.OfType<TextBox>().Single();
+        box.Text = "Быстрая запись " + Guid.NewGuid().ToString("N");
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        var frame = new DispatcherFrame();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        timer.Tick += (_, _) =>
+        {
+            if (store.ReadNotes().Any(note => note.PlainText == box.Text) || DateTime.UtcNow > deadline)
+                frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+        timer.Stop();
+        var note = store.ReadNotes().Single(note => note.PlainText == box.Text);
+        quick.Close();
+        SendMessage(handle, 0x0312, 0x4D4E, 0);
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Check(quick.IsVisible && store.ReadNotes().Count(item => item.Id == note.Id) == 1, "Reopening quick window preserves its note");
+        var bottom = ((DockPanel)quick.Content).Children.OfType<StackPanel>().Last();
+        var open = bottom.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().Last();
+        open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(main.IsVisible && vm.Editor?.Id == note.Id, "Open the saved quick note in the main editor");
+    }
+
+    [DllImport("user32.dll", EntryPoint = "RegisterHotKey")]
+    private static extern bool RegisterHotKeyForTest(nint hwnd, int id, uint modifiers, uint key);
+    [DllImport("user32.dll", EntryPoint = "UnregisterHotKey")]
+    private static extern bool UnregisterHotKeyForTest(nint hwnd, int id);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint hwnd, uint message, nint wparam, nint lparam);
+
+    private static void CheckExtendedFormatting(MainWindow window, NotebookViewModel vm, Guid otherId)
+    {
+        vm.CreateNote.Execute(null);
+        window.UpdateLayout();
+        var editor = Find<NoteEditorView>(window)!;
+        var body = (RichTextBox)editor.FindName("Body");
+        var format = ((Button)editor.FindName("FormatMenuButton")).ContextMenu;
+        var paragraph = new Paragraph(new Run("Оформленный текст"));
+        body.Document.Blocks.Add(paragraph);
+        body.Focus();
+        body.Selection.Select(paragraph.ContentStart, paragraph.ContentEnd);
+        foreach (var tag in new[] { "h2", "strike" })
+            format.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, tag)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        body.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, Brushes.CornflowerBlue);
+        body.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, Brushes.Purple);
+        body.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily("Arial"));
+        body.Selection.ApplyPropertyValue(Block.LineHeightProperty, 38d);
+        vm.Editor!.SetDetails(new NoteDetails("Arial", 19));
+        var editedId = vm.Editor.Id;
+        Check(vm.Flush(), "Save advanced formatting");
+        vm.OpenNote.Execute(vm.Rows.Single(row => row.Note.Id == otherId));
+        vm.OpenNote.Execute(vm.Rows.Single(row => row.Note.Id == editedId));
+        window.UpdateLayout();
+        body = (RichTextBox)Find<NoteEditorView>(window)!.FindName("Body");
+        var text = body.Document.ContentStart;
+        while (text is not null && text.GetPointerContext(LogicalDirection.Forward) != TextPointerContext.Text)
+            text = text.GetNextContextPosition(LogicalDirection.Forward);
+        Check(text is not null, "Advanced text reloads");
+        var selection = new TextRange(text!, text!.GetPositionAtOffset(1)!);
+        Check(Equals(selection.GetPropertyValue(TextElement.FontSizeProperty), 24d) &&
+            selection.GetPropertyValue(TextElement.FontFamilyProperty) is FontFamily font && font.Source == "Arial",
+            "RTF retains heading size and chosen font");
+        Check(selection.GetPropertyValue(Inline.TextDecorationsProperty) is TextDecorationCollection marks &&
+            marks.Any(item => item.Location == TextDecorationLocation.Strikethrough), "RTF retains strikethrough");
+        Check(selection.GetPropertyValue(TextElement.BackgroundProperty) is SolidColorBrush fill && fill.Color == Colors.Purple,
+            "RTF retains highlighting");
+        Check(selection.GetPropertyValue(TextElement.ForegroundProperty) is SolidColorBrush foreground &&
+            foreground.Color == Colors.CornflowerBlue, "RTF retains foreground");
+        Check(body.Document.Blocks.OfType<Paragraph>().Any(p => Math.Abs(p.LineHeight - 38) < 1) &&
+            vm.Editor!.Details.FontSize == 19, "RTF retains paragraph spacing and note defaults");
     }
 
     private static void CheckCompactParagraphs(FlowDocument document)

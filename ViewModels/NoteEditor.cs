@@ -64,6 +64,8 @@ public sealed class NoteEditor : Observable
     public Guid Id => _note.Id;
     public string RichText => _note.RichText;
     public string PlainText => _note.PlainText;
+    public NoteDetails Details => _note.Details;
+    public void SetDetails(NoteDetails details) => Update(_note with { Details = details }, nameof(Details));
     public string Title
     {
         get => _note.Title;

@@ -6,6 +6,7 @@ public sealed record Note(Guid Id, string Title, string RichText, string PlainTe
     Guid? FolderId, Guid? CategoryId, bool IsFavorite, bool IsPinned,
     DateTimeOffset Created, DateTimeOffset Updated, ChecklistItem[] Checklist)
 {
+    public NoteDetails Details { get; init; } = new();
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? "Без заголовка" : Title.Trim();
 
     public bool Matches(string query) =>
@@ -19,6 +20,9 @@ public sealed record Note(Guid Id, string Title, string RichText, string PlainTe
         return new(Guid.NewGuid(), "", "", "", folderId, categoryId, false, false, now, now, []);
     }
 }
+
+public sealed record NoteDetails(string? Font = null, double? FontSize = null,
+    string? Accent = null, DateOnly? CalendarDate = null);
 
 public enum GroupKind { Folder, Category }
 

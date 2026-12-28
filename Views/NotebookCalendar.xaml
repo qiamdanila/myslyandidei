@@ -1,0 +1,51 @@
+<UserControl x:Class="myslyandidei.Views.NotebookCalendar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10"
+            Background="{DynamicResource PanelBrush}" Padding="6" Margin="0,0,0,10">
+        <StackPanel>
+            <DockPanel>
+                <Button DockPanel.Dock="Left" Content="«" Padding="4,2" ToolTip="Предыдущий год" Command="{Binding MoveYear}" CommandParameter="-1"/>
+                <Button DockPanel.Dock="Left" Content="‹" Padding="5,2" ToolTip="Предыдущий месяц" Command="{Binding MoveMonth}" CommandParameter="-1"/>
+                <Button DockPanel.Dock="Right" Content="»" Padding="4,2" ToolTip="Следующий год" Command="{Binding MoveYear}" CommandParameter="1"/>
+                <Button DockPanel.Dock="Right" Content="›" Padding="5,2" ToolTip="Следующий месяц" Command="{Binding MoveMonth}" CommandParameter="1"/>
+                <TextBlock Text="{Binding CalendarMonth}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"/>
+            </DockPanel>
+            <UniformGrid Columns="7" Margin="0,5,0,1" TextBlock.FontSize="11">
+                <TextBlock Text="Пн" HorizontalAlignment="Center" Style="{StaticResource SubtleText}"/>
+                <TextBlock Text="Вт" HorizontalAlignment="Center" Style="{StaticResource SubtleText}"/>
+                <TextBlock Text="Ср" HorizontalAlignment="Center" Style="{StaticResource SubtleText}"/>
+                <TextBlock Text="Чт" HorizontalAlignment="Center" Style="{StaticResource SubtleText}"/>
+                <TextBlock Text="Пт" HorizontalAlignment="Center" Style="{StaticResource SubtleText}"/>
+                <TextBlock Text="Сб" HorizontalAlignment="Center" Style="{StaticResource SubtleText}"/>
+                <TextBlock Text="Вс" HorizontalAlignment="Center" Style="{StaticResource SubtleText}"/>
+            </UniformGrid>
+            <ItemsControl ItemsSource="{Binding CalendarDays}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="7"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Content="{Binding Label}" ToolTip="{Binding Tooltip}" Height="24" Padding="1"
+                                AutomationProperties.Name="{Binding Tooltip}"
+                                Command="{Binding DataContext.SelectCalendarDay, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding InMonth}" Value="False"><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding HasNotes}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource MutedBrush}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter Property="Background" Value="{DynamicResource AccentBrush}"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <DockPanel Margin="0,4,0,0">
+                <Button Content="Сегодня" DockPanel.Dock="Right" Command="{Binding GoToday}" Padding="4,3"/>
+                <TextBlock Text="{Binding CalendarDayLabel}" VerticalAlignment="Center" Margin="4,0,0,0"/>
+            </DockPanel>
+            <CheckBox Content="По дате изменения" IsChecked="{Binding CalendarByUpdated}" FontSize="12"
+                      Foreground="{DynamicResource TextBrush}" Margin="5,2,0,3"/>
+        </StackPanel>
+    </Border>
+</UserControl>

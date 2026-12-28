@@ -46,7 +46,7 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Content="&#xE74D;" Style="{StaticResource IconButton}" ToolTip="Удалить заметку"
+                <Button x:Name="DeleteNoteButton" Content="&#xE74D;" Style="{StaticResource IconButton}" ToolTip="Удалить заметку"
                         AutomationProperties.Name="Удалить заметку"
                         Command="{Binding DataContext.DeleteNote, RelativeSource={RelativeSource AncestorType=Window}}"/>
             </StackPanel>
@@ -90,6 +90,52 @@
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Grid>
                     </Button>
+                    <Button Style="{StaticResource FormatButton}" Content="Aa" Click="ChooseFont"
+                            ToolTip="Шрифт и размер" AutomationProperties.Name="Шрифт и размер"/>
+                    <Button x:Name="AttachmentButton" Style="{StaticResource FormatButton}" Click="OpenAttachments"
+                            Visibility="Collapsed" ToolTip="Вложения" AutomationProperties.Name="Вложения">
+                        <TextBlock Text="&#xE723;" Style="{StaticResource Glyph}"/>
+                    </Button>
+                    <Button x:Name="FormatMenuButton" Style="{StaticResource FormatButton}" Content="···" Click="OpenFormatMenu"
+                            ToolTip="Дополнительное форматирование" AutomationProperties.Name="Дополнительное форматирование">
+                        <Button.ContextMenu>
+                            <ContextMenu Background="{DynamicResource PanelBrush}">
+                                <MenuItem Header="Отменить" Tag="undo" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Повторить" Tag="redo" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <Separator/>
+                                <MenuItem Header="Заголовок H1" Tag="h1" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Заголовок H2" Tag="h2" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Заголовок H3" Tag="h3" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Зачеркнуть" Tag="strike" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Цвет текста…" Tag="foreground" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Цветовое выделение…" Tag="background" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem Header="Выравнивание" Style="{StaticResource MenuItemBase}">
+                                    <MenuItem Header="По левому краю" Tag="left" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                    <MenuItem Header="По центру" Tag="center" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                    <MenuItem Header="По правому краю" Tag="right" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                    <MenuItem Header="По ширине" Tag="justify" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                </MenuItem>
+                                <MenuItem Header="Межстрочный интервал" Style="{StaticResource MenuItemBase}">
+                                    <MenuItem Header="Естественный" Tag="natural" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                    <MenuItem Header="Полуторный" Tag="spaced" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                    <MenuItem Header="Двойной" Tag="double" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                </MenuItem>
+                                <MenuItem Header="Очистить форматирование" Tag="clear" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <MenuItem x:Name="SaveTemplateMenuItem" Header="Сохранить заметку как шаблон…" Tag="template" Click="Format" Style="{StaticResource MenuItemBase}"/>
+                                <Separator/>
+                                <MenuItem Header="Акцент заметки" Style="{StaticResource MenuItemBase}">
+                                    <MenuItem Header="Лавандовый" Tag="accent:#B39AC8" Click="Format"/>
+                                    <MenuItem Header="Сливовый" Tag="accent:#9D6B9E" Click="Format"/>
+                                    <MenuItem Header="Графитовый" Tag="accent:#858892" Click="Format"/>
+                                    <MenuItem Header="Пыльно-розовый" Tag="accent:#C8889C" Click="Format"/>
+                                    <MenuItem Header="Шалфейный" Tag="accent:#94AF92" Click="Format"/>
+                                    <MenuItem Header="Приглушённый синий" Tag="accent:#88A2C0" Click="Format"/>
+                                    <MenuItem Header="Песочный" Tag="accent:#C5AB80" Click="Format"/>
+                                    <MenuItem Header="Без акцента" Tag="accent:" Click="Format"/>
+                                </MenuItem>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                 </StackPanel>
                 <ComboBox Style="{StaticResource EditorCombo}" Width="129" Margin="0,2,7,2"
                           ItemsSource="{Binding FolderOptions}" SelectedItem="{Binding Folder}" ItemTemplate="{StaticResource GroupLabel}"
@@ -105,12 +151,19 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid Margin="0,11,0,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
                 <RichTextBox x:Name="Body" Background="Transparent" BorderThickness="0" Padding="0"
                              IsDocumentEnabled="False" FontSize="15" AcceptsTab="False" VerticalScrollBarVisibility="Auto"
                              Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
                              SelectionBrush="{DynamicResource MutedBrush}" AutomationProperties.Name="Текст заметки"/>
                 <TextBlock x:Name="BodyPlaceholder" Text="Текст заметки" FontSize="15" Style="{StaticResource SubtleText}"
                            Margin="5,5,0,0" IsHitTestVisible="False" VerticalAlignment="Top"/>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="AttachmentStrip" Orientation="Horizontal"/>
+                </ScrollViewer>
             </Grid>
             <Border Grid.Row="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,3,0,3">
                 <StackPanel>

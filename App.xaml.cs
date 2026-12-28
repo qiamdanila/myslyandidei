@@ -35,6 +35,8 @@ public partial class App : Application
             }
 
             var store = new SqliteNotebookStore(Path.Combine(home, "notebook.sqlite"));
+            var appearance = store.ReadSetting<AppearanceSettings>("appearance") ?? AppearanceSettings.Presets[0];
+            (appearance.IsReadable() ? appearance : AppearanceSettings.Presets[0]).Apply();
             string? backupError = null;
             try
             {
@@ -51,11 +53,14 @@ public partial class App : Application
 
             var draft = new RecoveryDraft(Path.Combine(home, "recovery.json"));
             draft.Restore(store);
+            var quickDraft = new RecoveryDraft(Path.Combine(home, "quick-recovery.json"));
+            quickDraft.Restore(store);
             var window = new MainWindow();
             _notebook = new NotebookViewModel(store, draft, new NotebookDialogs(window));
             if (backupError is not null)
                 _notebook.ShowStatus(backupError, true);
             window.Attach(_notebook);
+            window.AttachPersonal(store, quickDraft);
             MainWindow = window;
             window.Show();
         }
@@ -69,7 +74,7 @@ public partial class App : Application
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
-        if (_notebook?.Flush() == false)
+        if (_notebook?.Flush() == false || MainWindow is MainWindow window && !window.CommitQuick())
             e.Cancel = true;
         base.OnSessionEnding(e);
     }
@@ -81,5 +86,5 @@ public partial class App : Application
     }
 
     private static bool IsStorageError(Exception error) =>
-        error is IOException or UnauthorizedAccessException or SqliteException;
+        error is IOException or InvalidDataException or UnauthorizedAccessException or SqliteException;
 }

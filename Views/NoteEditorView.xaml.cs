@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -16,16 +15,28 @@ public partial class NoteEditorView : UserControl
     public NoteEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => LoadDocument();
+        DataContextChanged += (_, _) => { LoadDocument(); RefreshAttachments(); };
+        Loaded += (_, _) => RefreshAttachments();
         Body.TextChanged += (_, _) => CaptureDocument();
         DataObject.AddPastingHandler(Body, (_, args) =>
         {
+            if (PasteAttachment(args))
+                return;
             if (args.SourceDataObject.GetDataPresent(DataFormats.UnicodeText))
                 args.FormatToApply = DataFormats.UnicodeText;
             else
                 args.CancelCommand();
         });
-        Body.AllowDrop = false;
+        Body.AllowDrop = true;
+        Body.AddHandler(PreviewDropEvent, new DragEventHandler(DropAttachments), handledEventsToo: true);
+        Body.PreviewDragOver += (_, args) =>
+        {
+            if (args.Data.GetDataPresent(DataFormats.FileDrop) && AttachmentHost?.PersonalStore is not null)
+            {
+                args.Effects = DragDropEffects.Copy;
+                args.Handled = true;
+            }
+        };
     }
 
     private void LoadDocument()
@@ -40,20 +51,20 @@ public partial class NoteEditorView : UserControl
             };
             if (DataContext is not NoteEditor editor)
                 return;
+            ApplyDefaults(editor);
 
             var range = new TextRange(Body.Document.ContentStart, Body.Document.ContentEnd);
             if (editor.RichText.Length > 0)
             {
                 try
                 {
-                    using var stream = new MemoryStream(Encoding.Latin1.GetBytes(editor.RichText));
-                    range.Load(stream, DataFormats.Rtf);
+                    NoteDocumentFormat.Load(range, editor.RichText);
                 }
-                catch (Exception error) when (error is ArgumentException or IOException)
+                catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or System.Xml.XmlException or System.Windows.Markup.XamlParseException)
                 {
                     range.Text = editor.PlainText;
                     if (Window.GetWindow(this)?.DataContext is NotebookViewModel notebook)
-                        notebook.ShowStatus("Не удалось прочитать форматирование заметки. Показан обычный текст.", true);
+                        notebook.ShowStatus($"Показан обычный текст. {error.Message}", true);
                 }
             }
             else if (editor.PlainText.Length > 0)
@@ -76,9 +87,7 @@ public partial class NoteEditorView : UserControl
 
         var range = new TextRange(Body.Document.ContentStart, Body.Document.ContentEnd);
         var text = PlainText(range);
-        using var stream = new MemoryStream();
-        range.Save(stream, DataFormats.Rtf);
-        editor.SetContent(Encoding.Latin1.GetString(stream.ToArray()), text);
+        editor.SetContent(NoteDocumentFormat.Save(range), text);
         BodyPlaceholder.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

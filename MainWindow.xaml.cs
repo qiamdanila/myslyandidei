@@ -69,6 +69,11 @@ public partial class MainWindow : Window
             e.Cancel = true;
             return;
         }
+        if (!ClosePersonalWindow())
+        {
+            e.Cancel = true;
+            return;
+        }
         _saveTimer.Stop();
         if (_notebook is not null)
             _notebook.DraftChanged -= ScheduleSave;
